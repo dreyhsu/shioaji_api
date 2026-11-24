@@ -511,6 +511,44 @@ def shutdown(conn, config: MonitorConfig, watchers: dict, recorder: BookRecorder
     recorder.stop()
 
 
+class MonitorHealthPublisher(mh.HealthPublisher):
+    """Keep syncing on snapshot I/O failure; consumers still expire the old file."""
+    def __init__(self, *args, monotonic=time.monotonic, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.monotonic = monotonic
+        self._write_failures = 0
+        self._last_error_log = float('-inf')
+
+    def _log_write_status(self, event, **details):
+        # Report to the launcher's stdout log, independently of the health file.
+        # A broken output stream must not turn snapshot failure into another exit.
+        fields = dict(role='monitor', code=self.document['code'], mode=self.document['mode'],
+                      instance=self.document['instance'], **details)
+        try:
+            log(f'{event}: ' + ' '.join(f'{key}={value}' for key, value in fields.items()))
+        except OSError:
+            pass
+
+    def publish(self, **changes):
+        try:
+            super().publish(**changes)
+        except OSError as error:
+            # Only snapshot I/O is recoverable here. Ownership and serialization
+            # errors still propagate. Never delete or refresh the old snapshot.
+            self._write_failures += 1
+            now = self.monotonic()
+            if now - self._last_error_log >= 60:
+                self._last_error_log = now
+                self._log_write_status('health_write_failed', failures=self._write_failures,
+                    error_type=type(error).__name__, errno=error.errno,
+                    winerror=getattr(error, 'winerror', None))
+            return
+        if self._write_failures:
+            self._log_write_status('health_write_recovered', failures=self._write_failures)
+            self._write_failures = 0
+            self._last_error_log = float('-inf')
+
+
 class MonitorRuntime:
     """Unify fetcher data and audit events without a broker connection."""
     def __init__(self, conn, config, *, settings=None, calendar=None,
@@ -524,8 +562,8 @@ class MonitorRuntime:
         self.settings = settings or mh.load_settings(config.health_config)
         self.calendar = calendar
         self.clock, self.monotonic = clock, monotonic
-        self.publisher = publisher or mh.HealthPublisher(
-            config.db_path, 'monitor', config.code, config.mode, clock=clock)
+        self.publisher = publisher or MonitorHealthPublisher(
+            config.db_path, 'monitor', config.code, config.mode, clock=clock, monotonic=monotonic)
         self.recorder = BookRecorder(None, None, config)
         self.watchers = restore_watchers(conn, config)
         self.alerts = ar.AlertConfig(config.alerts_config)

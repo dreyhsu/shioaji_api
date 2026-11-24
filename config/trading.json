@@ -3,7 +3,7 @@
   "auto_exit_enabled": true,
   "breakeven_trigger_points": 200,
   "breakeven_offset_points": 15,
-  "profit_lock_trigger_points": 400,
+  "profit_lock_trigger_points": 500,
   "profit_lock_tiers": [
     {"from_points": 0, "giveback_ratio": 0.5},
     {"from_points": 500, "giveback_ratio": 0.4},

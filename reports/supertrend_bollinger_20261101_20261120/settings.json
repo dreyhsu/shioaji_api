@@ -1,0 +1,32 @@
+{
+  "settings": {
+    "start": "2026-11-01",
+    "end": "2026-11-20",
+    "warmup_start": "2026-10-01",
+    "development_end": "2026-11-06",
+    "validation_end": "2026-11-13",
+    "rollover": "2026-11-18 08:45:00",
+    "signal_code": "TMFR1",
+    "old_contract": "TMFK6",
+    "new_contract": "TMFL6",
+    "st_length": 10,
+    "st_multiplier": 3.0,
+    "bb_length": 20,
+    "bb_deviations": 2.0,
+    "risk_atr_length": 20,
+    "stop_atr": 0.5,
+    "target_r": 2.0,
+    "commission": 20.0,
+    "slippage": 2.0,
+    "point_value": 10.0,
+    "tax_rate": 2e-05
+  },
+  "input": "data\\tmf.db",
+  "input_sha256": "7e2e3b01cea48461906890162eca1705de331aca88c89936d0957f83e2b53f70",
+  "calendar_sha256": "3c47116583ebf90112b4e7cb1fd6074b2b394710695374214b6260f7bf6019c4",
+  "implementation_sha256": "82e8d04fc8a142a422d81c0c1ca9ba62bba7c4c23321afd1d82643334a20dc32",
+  "python": "3.10.22",
+  "pandas": "2.3.3",
+  "numpy": "2.2.6",
+  "command_example": "python src/backtest_supertrend_bollinger.py --bars-csv INPUT/input_bars.csv --calendar INPUT/calendar.json --output NEW_OUTPUT (also retain settings.json date arguments)"
+}

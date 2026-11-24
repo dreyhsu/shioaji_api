@@ -1,0 +1,69 @@
+{
+  "valid": true,
+  "timezone": "Asia/Taipei",
+  "expected_signal_minutes": 17100,
+  "observed_signal_minutes": 17100,
+  "missing_signal_minutes": [],
+  "unexpected_signal_minutes": [],
+  "required_execution_minutes": {
+    "TMFK6": 9264,
+    "TMFL6": 2316
+  },
+  "missing_execution_minutes": [],
+  "coverage": [
+    {
+      "code": "TMFK6",
+      "rows": 14225,
+      "first": "2026-10-31 00:00:00",
+      "last": "2026-11-18 12:49:00"
+    },
+    {
+      "code": "TMFL6",
+      "rows": 5699,
+      "first": "2026-11-16 08:45:00",
+      "last": "2026-11-21 04:59:00"
+    },
+    {
+      "code": "TMFR1",
+      "rows": 39059,
+      "first": "2026-10-01 00:00:00",
+      "last": "2026-11-21 04:59:00"
+    }
+  ],
+  "window_count": 30,
+  "provenance": [
+    {
+      "code": "TMFK6",
+      "source": "broker",
+      "rows": 13924
+    },
+    {
+      "code": "TMFK6",
+      "source": "stream",
+      "rows": 1
+    },
+    {
+      "code": "TMFL6",
+      "source": "broker",
+      "rows": 5699
+    },
+    {
+      "code": "TMFR1",
+      "source": "broker",
+      "rows": 17100
+    }
+  ],
+  "notes": [
+    "Warm-up before the local calendar coverage uses observed session bars; it is not calendar-certified.",
+    "Final broker history is a reconstructed price path, not evidence of live feed availability or fills.",
+    "Missing data in an unused contract does not invalidate another contract used for execution.",
+    "No price interpolation, continuous-contract fills, broker login, or database mutations."
+  ],
+  "input_contract_interior_gaps": {
+    "TMFK6": [],
+    "TMFL6": [
+      "2026-11-17 03:24:00"
+    ],
+    "TMFR1": []
+  }
+}

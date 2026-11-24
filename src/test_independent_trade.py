@@ -817,6 +817,41 @@ def test_manual_order_requires_current_healthy_tick_path(rig, failure):
     assert not r.service.snapshot()['status']['manual_order_ready']['TMF209912']
 
 
+def test_health_write_outage_blocks_trade_despite_fresh_ticks_and_recovers(rig, monkeypatch):
+    from monitor import MonitorHealthPublisher
+    r = rig
+    code = 'TMF209912'
+    r.health[code].close()
+    publisher = MonitorHealthPublisher(r.path, 'monitor', code, 'simulation',
+                                      clock=lambda: r.now[0], monotonic=lambda: r.mono[0])
+    publisher.acquire()
+    r.health[code] = publisher
+    r.update()
+    r.runtime.step()
+    assert r.service.snapshot()['status']['manual_order_ready'][code]
+    previous = publisher.path.read_bytes()
+    original = mh.atomic_json
+    def denied(path, document):
+        if path == publisher.path:
+            raise PermissionError('snapshot cannot be replaced')
+        return original(path, document)
+    monkeypatch.setattr(mh, 'atomic_json', denied)
+    r.now[0] += pd.Timedelta(seconds=r.service.health_settings.tick_stale_seconds + 1)
+    r.mono[0] += r.service.health_settings.tick_stale_seconds + 1
+    r.update()  # new DB quotes and fetcher health, but no new monitor snapshot
+    request(r, identity='health-outage')
+    r.runtime.step()
+    assert publisher.path.read_bytes() == previous
+    assert r.service._quote_health()[r.service._quote_aliases[code]]['fresh']
+    assert not r.service.snapshot()['status']['manual_order_ready'][code]
+    assert r.client.get('/api/commands/health-outage').json()['state'] == 'failed'
+    assert not r.broker.trades
+    monkeypatch.setattr(mh, 'atomic_json', original)
+    r.update()
+    r.runtime.step()
+    assert r.service.snapshot()['status']['manual_order_ready'][code]
+
+
 def test_manual_tick_is_rechecked_after_risk_calculation(rig):
     r = rig
     r.runtime.step()

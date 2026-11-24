@@ -1,5 +1,6 @@
 """Offline fetcher → monitor integration; the monitor must never log in."""
 from types import SimpleNamespace as NS
+from pathlib import Path
 import json
 import sqlite3
 
@@ -149,6 +150,169 @@ def test_broker_history_updates_unified_bars_and_indicators_without_login(runtim
     assert health(r)['state'] == 'healthy'
     assert db.last_minute_start(r.conn, 'TMFR1') == pd.Timestamp('2026-10-30 09:01')
     assert not db.load_hourly_bars(r.conn, 'TMFR1').empty
+
+
+@pytest.mark.parametrize('windows', [False, True])
+def test_health_replace_denial_keeps_syncing_and_old_health_expires(runtime, monkeypatch, capsys, windows):
+    r = runtime
+    r.put()
+    r.live()
+    r.item.step()
+    path = r.item.publisher.path
+    previous = path.read_bytes()
+    original = mh.os.replace
+    def denied(source, destination):
+        if Path(destination) == path:
+            raise PermissionError('sensitive exception detail must not be logged')
+        return original(source, destination)
+    monkeypatch.setattr(mh, 'IS_WINDOWS', windows)
+    monkeypatch.setattr(mh.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(mh.os, 'replace', denied)
+    monkeypatch.setattr(mh.SessionCalendar, 'load', lambda _: r.item.calendar)
+    for index, seconds in enumerate((1, 1, 181)):
+        r.now[0] += pd.Timedelta(seconds=seconds)
+        r.mono[0] += seconds
+        last = r.now[0].floor('min') - pd.Timedelta(minutes=1)
+        r.put(bar_rows(end=last, price=20001 + index))
+        r.live()
+        r.store.quotes([], [dict(tick_id=f'health-denial:{index}', code='TMFR1', mode='simulation',
+            price=20001 + index, quote_at=str(r.now[0]), received_at=str(r.now[0]),
+            instance='offline', generation=1)])
+        r.item.step()
+        assert db.last_minute_start(r.conn, 'TMFR1') == last
+        assert r.conn.execute('SELECT quote_at FROM market_latest_quotes').fetchone()[0] == str(r.now[0])
+        assert path.read_bytes() == previous
+    assert r.conn.execute('SELECT COUNT(*) FROM market_risk_ticks').fetchone()[0] == 3
+    assert r.conn.execute('SELECT seq FROM market_risk_tick_heads').fetchone()[0] > 0
+    assert not mh.monitor_ready(r.config.db_path, 'TMFR1', r.now[0], r.item.settings, mode='simulation')[0]
+    output = capsys.readouterr().out
+    assert output.count('health_write_failed:') == 2  # repeated errors are throttled
+    assert 'sensitive exception detail' not in output
+    monkeypatch.setattr(mh.os, 'replace', original)
+    r.mono[0] += 1
+    r.item.step()
+    assert mh.monitor_ready(r.config.db_path, 'TMFR1', r.now[0], r.item.settings, mode='simulation')[0]
+    assert health(r)['cycle_completed_at'] == str(r.now[0])
+    assert 'health_write_recovered:' in capsys.readouterr().out
+
+
+def test_transient_health_failure_does_not_abort_current_market_sync(runtime, monkeypatch, capsys):
+    r = runtime
+    r.put()
+    original = mh.atomic_json
+    failures = []
+    def fail_once(path, document):
+        if path == r.item.publisher.path and not failures:
+            failures.append(True)
+            raise PermissionError('brief conflict')
+        return original(path, document)
+    monkeypatch.setattr(mh, 'atomic_json', fail_once)
+    r.item.step()
+    assert db.last_minute_start(r.conn, 'TMFR1') == pd.Timestamp('2026-10-30 09:01')
+    assert health(r)['state'] == 'healthy'
+    output = capsys.readouterr().out
+    assert 'health_write_failed:' in output and 'health_write_recovered:' in output
+
+
+@pytest.mark.skipif(not mh.IS_WINDOWS, reason='native Windows open-file replacement behavior')
+def test_native_windows_open_health_file_does_not_stop_monitor(runtime, capsys):
+    r = runtime
+    r.put()
+    r.item.step()
+    path = r.item.publisher.path
+    previous = path.read_bytes()
+    r.now[0] += pd.Timedelta(minutes=1)
+    r.mono[0] += 60
+    r.put(bar_rows('2026-10-30 09:02', '2026-10-30 09:02'))
+    with path.open('rb'):
+        r.item.step()
+        assert db.last_minute_start(r.conn, 'TMFR1') == pd.Timestamp('2026-10-30 09:02')
+        assert path.read_bytes() == previous
+    assert 'health_write_failed:' in capsys.readouterr().out
+    r.mono[0] += 1
+    r.item.step()
+    assert health(r)['state'] == 'healthy'
+    assert 'health_write_recovered:' in capsys.readouterr().out
+
+
+def test_market_failure_and_health_failure_do_not_raise_or_recover_as_healthy(runtime, monkeypatch, capsys):
+    r = runtime
+    r.put()
+    r.item.step()
+    original = mh.atomic_json
+    def denied(path, document):
+        if path == r.item.publisher.path:
+            raise OSError('health storage unavailable')
+        return original(path, document)
+    def broken_source(_):
+        raise sqlite3.OperationalError('source unavailable')
+    monkeypatch.setattr(mh, 'atomic_json', denied)
+    monkeypatch.setattr(r.item, '_read_source', broken_source)
+    r.mono[0] += 1
+    r.item.step()  # failure reporting cannot raise a second fatal exception
+    assert 'fetch monitor failed: database: OperationalError' in capsys.readouterr().out
+    monkeypatch.setattr(mh, 'atomic_json', original)
+    r.item.step()
+    assert health(r)['state'] == 'failed'
+    assert health(r)['validation_pending']
+    assert health(r)['error']['kind'] == 'database'
+
+
+def test_health_failure_during_shutdown_releases_monitor_ownership(runtime, monkeypatch):
+    r = runtime
+    original = mh.atomic_json
+    def denied(path, document):
+        if path == r.item.publisher.path:
+            raise PermissionError('snapshot cannot be replaced')
+        return original(path, document)
+    monkeypatch.setattr(mh, 'atomic_json', denied)
+    r.item.close()
+    r.item.close()
+    assert r.item.publisher.lock is None
+    assert mh.read_health(r.item.control.path)['state'] == 'stopped'
+    monkeypatch.setattr(mh, 'atomic_json', original)
+    replacement = mh.HealthPublisher(r.config.db_path, 'monitor', 'TMFR1', 'simulation')
+    replacement.acquire()
+    replacement.close()
+
+
+def test_initial_health_denial_retains_exclusive_lease_and_recovers(tmp_path, monkeypatch):
+    publisher = monitor.MonitorHealthPublisher(tmp_path / 'market.db', 'monitor', 'TMFR1', 'simulation')
+    original = mh.atomic_json
+    def denied(*_):
+        raise PermissionError('snapshot unavailable')
+    monkeypatch.setattr(mh, 'atomic_json', denied)
+    publisher.acquire()
+    try:
+        assert not publisher.path.exists()
+        other = mh.HealthPublisher(tmp_path / 'market.db', 'monitor', 'TMFR1', 'simulation')
+        with pytest.raises(RuntimeError, match='another monitor'):
+            other.acquire()
+        monkeypatch.setattr(mh, 'atomic_json', original)
+        publisher.publish(state='degraded')
+        assert mh.read_health(publisher.path)['state'] == 'degraded'
+        with pytest.raises(ValueError):
+            publisher.publish(invalid=float('nan'))
+        publisher.document.pop('invalid')
+    finally:
+        publisher.close()
+
+
+def test_broken_error_log_does_not_turn_health_denial_into_exit(runtime, monkeypatch):
+    r = runtime
+    r.put()
+    original = mh.atomic_json
+    def denied(path, document):
+        if path == r.item.publisher.path:
+            raise PermissionError('snapshot unavailable')
+        return original(path, document)
+    def broken_log(message):
+        if message.startswith('health_write_'):
+            raise OSError('output stream unavailable')
+    monkeypatch.setattr(mh, 'atomic_json', denied)
+    monkeypatch.setattr(monitor, 'log', broken_log)
+    r.item.step()
+    assert db.last_minute_start(r.conn, 'TMFR1') == pd.Timestamp('2026-10-30 09:01')
 
 
 def test_only_closed_complete_bars_of_selected_mode_are_imported(runtime):
