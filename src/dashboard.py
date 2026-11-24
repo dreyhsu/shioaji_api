@@ -57,7 +57,7 @@ from trade_client import TradeClient, command_id
 from latency_trace import LatencyRecorder, identity, order_link, trace_scope
 from starlette.concurrency import run_in_threadpool
 from trading_models import (OrderIn, TradeLevelsIn, TradeCurveIn, TradeCurveSelectionIn,
-                            TradeRiskSettingsIn, ContractSubscriptionIn, CurveEntryIn, ExternalPositionIn)
+                            TradeRiskSettingsIn, ContractSubscriptionIn, CurveEntryIn, ExternalPositionIn, PositionActionIn, CorePositionActionIn)
 from mock_routes import router as mock_router
 from order_routes import create_router as create_order_router, mock_command
 
@@ -929,6 +929,40 @@ def api_cancel_trade_entry(order_id: str) -> dict:
         raise
     except Exception as error:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+def _position_action(position_id, body, action):
+    try:
+        runtime=_mock_runtime()
+        if runtime:
+            from order_routes import execute_mock
+            identity=command_id.get()
+            if not identity:
+                raise HTTPException(400,'交易請求必須提供 Idempotency-Key')
+            result=execute_mock(runtime.service,identity,action,body.model_dump(),target=position_id)
+            runtime.sync()
+            return result
+        return getattr(_trading_service(), action)(position_id, **body.model_dump())
+    except KeyError as error:
+        raise HTTPException(404, '找不到管理部位') from error
+    except (trading.RiskConflict, trading.RiskConfirmation) as error:
+        raise HTTPException(409, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(409, '操作結果待核對，請查詢原指令，不自動重送') from error
+
+
+@app.post('/api/trading/positions/{position_id}/close')
+@_mock_locked
+def api_close_position(position_id: str, body: PositionActionIn):
+    return _position_action(position_id, body, 'close_position')
+
+
+@app.put('/api/trading/positions/{position_id}/core')
+@_mock_locked
+def api_set_position_core(position_id: str, body: CorePositionActionIn):
+    return _position_action(position_id, body, 'set_position_role')
 
 
 @app.put("/api/trading/orders/{order_id}/levels")

@@ -93,7 +93,8 @@ def pending_command(conn, code, mode):
     clause = '''AND NOT EXISTS (SELECT 1 FROM trade_reconciliation_resolutions r
         WHERE r.code=c.code AND r.mode=c.mode AND r.kind='command' AND r.target_id=c.id)''' if exists(conn, 'trade_reconciliation_resolutions') else ''
     return conn.execute(f"""SELECT c.id FROM trade_commands c WHERE c.code=? AND c.mode=? AND c.state='unknown'
-        AND json_extract(c.request,'$.name') NOT IN ('refresh_reconciliation','preview_reconciliation') {clause} LIMIT 1""",
+        AND COALESCE(CASE WHEN json_valid(c.request) THEN json_extract(c.request,'$.name') END,'')
+            NOT IN ('refresh_reconciliation','preview_reconciliation') {clause} LIMIT 1""",
                         (code, mode)).fetchone()
 
 

@@ -108,6 +108,7 @@ def synchronize(service, trades, positions, actual, kwargs):
             (service.code,int(service.simulation))).fetchone() is not None
         version=conn.execute('SELECT revision FROM market_data_versions WHERE code=?',(service.code,)).fetchone()
     imports_by_key = {item['identity_key']:item for item in imports.values()}
+    known |= service.positions.known_ids(trades)
     candidates = {}
     for identity, trade in trades.items():
         terminal = text(value(trade.status,'status')) in TERMINAL

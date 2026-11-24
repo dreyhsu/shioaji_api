@@ -116,7 +116,7 @@ def format_exit_fill(row: dict) -> str:
     price = lambda value: '待券商回報' if value is None else f'{value:,.2f}'
     points = ('待券商回報' if entry is None or exit_price is None else
               f"{(exit_price - entry) * (1 if row['action'] == 'Buy' else -1):+,.2f} 點")
-    reason = {'stop': '停損／保本', 'target': '固定停利',
+    reason = {'stop': '停損／保本', 'target': '固定停利', 'manual':'手動平倉',
               'curve': '直線出場' if row.get('curve_kind') == 'line' else '曲線出場'}.get(
         row.get('trigger_reason'), row.get('trigger_reason') or '券商成交回報')
     return (
@@ -124,8 +124,8 @@ def format_exit_fill(row: dict) -> str:
         f"環境：{mode}\n時間：{escape(str(row['updated_at']))} (Asia/Taipei)\n\n"
         f"累計平倉：{row['exit_filled_quantity']} / {row['filled_quantity']} 口\n"
         f"剩餘部位：{remaining} 口\n"
-        f"進場均價：{price(entry)}\n平倉均價：<b>{price(exit_price)}</b>\n"
-        f"每口價差（未扣費）：{points}\n"
+        f"{'策略成本' if row.get('strategy_reference') else '進場均價'}：{price(entry)}\n平倉均價：<b>{price(exit_price)}</b>\n"
+        f"{'策略參考價差（非券商已實現損益）' if row.get('strategy_reference') else '每口價差（未扣費）'}：{points}\n"
         f"出場原因：{escape(str(reason))}\n"
         f"委託編號：{escape(str(row.get('exit_trade_id') or '待券商回報'))}"
     )

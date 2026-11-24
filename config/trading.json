@@ -1,4 +1,8 @@
 {
+  "core_position": {
+    "profit_lock_trigger_points": 1000,
+    "profit_lock_giveback_ratio": 0.5
+  },
   "auto_entry_enabled": true,
   "auto_exit_enabled": true,
   "breakeven_trigger_points": 200,

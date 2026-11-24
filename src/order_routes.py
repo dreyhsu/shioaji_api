@@ -39,11 +39,11 @@ def mock_command(service, identity):
     return result
 
 
-def execute_mock(service, identity, name, payload):
+def execute_mock(service, identity, name, payload, target=None):
     """Offline replay owns the service lock; persist IDs just like trade."""
     from trade import Command
-    payload=Command(id=identity,name=name,payload=payload).validated()
-    document=reconciliation.dumps(dict(name=name,target=None,payload=payload))
+    payload=Command(id=identity,name=name,target=target,payload=payload).validated()
+    document=reconciliation.dumps(dict(name=name,target=target,payload=payload))
     mode=reconciliation.mode_of(service)
     with service._lock:
         with reconciliation.write_connection(service.db_path) as conn:
@@ -62,10 +62,19 @@ def execute_mock(service, identity, name, payload):
             if saved['state']=='succeeded':return saved['result']
             raise HTTPException(saved['http_status'] or 409,(saved['result'] or {}).get('detail','指令結果待核對'))
         try:
-            result=reconciliation.execute(service,name,payload,identity)
+            if name in {'close_position','set_position_role'}:
+                result=getattr(service,name)(target,**payload)
+            else:
+                result=reconciliation.execute(service,name,payload,identity)
             state,status='succeeded',200
         except reconciliation.Conflict as error:
             state,status,result='failed',409,{'detail':str(error)}
+        except ValueError as error:
+            if name not in {'close_position','set_position_role'}:
+                state,status,result='unknown',409,{'detail':'處理結果待核對，不自動重送','error_type':type(error).__name__}
+            else:
+                from trading import RiskConflict, RiskConfirmation
+                state,status,result='failed',409 if isinstance(error,(RiskConflict,RiskConfirmation)) else 422,{'detail':str(error)}
         except Exception as error:
             read_only=name in {'refresh_reconciliation','preview_reconciliation'}
             state,status=('failed',503) if read_only else ('unknown',409)

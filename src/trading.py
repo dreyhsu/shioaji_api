@@ -230,6 +230,8 @@ class TradingService:
         self._entry_rebase = self._health_enabled
         self.curve_entry = CurveEntryController(self)
         self.entry_notifier = EntryNotifier(db_path, enabled=enable_telegram, alerts_path=alerts_path)
+        from position_manager import PositionManager
+        self.positions = PositionManager(self)
 
     @property
     def simulation(self) -> bool:
@@ -254,8 +256,10 @@ class TradingService:
     def breakeven_settings(self) -> dict[str, float]:
         return self._point_settings({"breakeven_trigger_points": 100.0, "breakeven_offset_points": 5.0})
 
-    def _profit_lock_policy(self) -> ProfitLockPolicy:
+    def _profit_lock_policy(self, row=None) -> ProfitLockPolicy:
         """Reload a whole policy, retaining the last valid policy on edit/read errors."""
+        if row and row.get('_core_position'):
+            return self.positions.policy()
         previous = getattr(self, '_profit_lock_valid', (None, ProfitLockPolicy()))
         try:
             raw = self.settings_path.read_text(encoding='utf-8')
@@ -496,13 +500,22 @@ class TradingService:
     def _sync_managed_orders(self, *, force=False):
         """Run on the order worker, before any strategy decision or new entry."""
         trades = self._trades_by_id(force=force)
+        self.positions.observe(trades)
         for row in self._active_orders():
             entry = trades.get(str(row['entry_trade_id']))
             exit_trade = trades.get(str(row['exit_trade_id'])) if row.get('exit_trade_id') else None
             if entry is not None or exit_trade is not None:
                 self._persist_trade_state(row['id'], entry=entry, exit_trade=exit_trade)
+        self.positions.ensure_waves()
+        if self.positions.offline_book():
+            self.positions.reconcile(trades, authoritative=True)
         if self._position_checks_enabled() and self._reconcile_required:
             self._reconcile_broker(trades)
+        self.positions.reconcile(trades, authoritative=self._broker_ready or not self._position_checks_enabled())
+        if self.positions.error:
+            self._broker_ready=False
+            self._reconcile_required=True
+            self._reconcile_error=self.positions.error
         return trades
 
     def _apply_cover_repairs(self, repairs):
@@ -696,6 +709,7 @@ class TradingService:
         rows = self._active_orders()
         terminal = {"Filled", "Cancelled", "Failed", "Rejected"}
         known_ids = {str(row[key]) for row in rows for key in ("entry_trade_id", "exit_trade_id") if row.get(key)}
+        known_ids |= self.positions.known_ids(trades)
         unmanaged = [trade for trade_id, trade in trades.items()
                      if trade_id not in known_ids and _trade_status(trade) not in terminal]
         for row in rows:
@@ -734,6 +748,7 @@ class TradingService:
                 imported = synchronize(trades, positions, actual, kwargs)
                 rows = self._active_orders()
                 known_ids = {str(row[key]) for row in rows for key in ('entry_trade_id','exit_trade_id') if row.get(key)}
+                known_ids |= self.positions.known_ids(trades)
                 unmanaged = [trade for identity,trade in trades.items() if identity not in known_ids | imported
                              and _trade_status(trade) not in terminal]
             if unmanaged:
@@ -1132,7 +1147,7 @@ class TradingService:
         updates = {}
         if peak != float(row.get('profit_lock_peak_points') or 0):
             updates['profit_lock_peak_points'] = peak
-        policy = self._profit_lock_policy() if policy is None else policy
+        policy = (self.positions.policy() if row.get('_core_position') else self._profit_lock_policy()) if policy is None else policy
         if not row.get('profit_lock_triggered_at'):
             if peak < policy.trigger_points:
                 return updates
@@ -1176,10 +1191,14 @@ class TradingService:
         updates['updated_at'] = self._now().isoformat(sep=' ')
         assignments = ', '.join(f'{key} = ?' for key in updates)
         with db.session(self.db_path) as conn:
-            conn.execute(f'UPDATE managed_orders SET {assignments}, risk_revision = risk_revision + ? WHERE id = ?',
-                         (*updates.values(), risk_changed, row['id']))
+            if row.get('_strategy_position'):
+                from position_manager import save_core
+                save_core(conn,{**row,**updates,'risk_revision':row['risk_revision']+risk_changed})
+            else:
+                conn.execute(f'UPDATE managed_orders SET {assignments}, risk_revision = risk_revision + ? WHERE id = ?',
+                             (*updates.values(), risk_changed, row['id']))
             conn.commit()
-        return self._active_order(row["id"])
+        return self.positions.lookup(row['id']) or self._active_order(row["id"])
 
     def _active_order(self, row_id: str) -> dict:
         with db.session(self.db_path) as conn:
@@ -1301,6 +1320,15 @@ class TradingService:
 
     @risk_locked
     def _try_auto_exit(self, row: dict, reason: str) -> None:
+        if self.positions.allocated().get(row['id']) or any(
+                (core['contract_code'],core['action']) == (row['contract_code'],row['action']) and core['active']
+                for core in self.positions.cores()):
+            if self.positions.wave_quantity(row) and self.auto_exit_enabled():
+                try:
+                    self.positions.close(row['id'], confirmed=True, reason=reason)
+                except (ValueError, KeyError):
+                    pass
+            return
         if self._position_checks_enabled() and not self._broker_ready:
             return  # unknown broker state must not produce a second closing order
         with db.session(self.db_path) as conn:
@@ -1467,6 +1495,7 @@ class TradingService:
             self.curve_entry.fail_pending(error)
         if before_protection is not None:
             before_protection()
+        self.positions.protect()
         for row in active_rows:
             # A fill/status sync above may have changed the managed row (including
             # confirming a remainder cancellation), so make exit decisions from
@@ -1475,6 +1504,8 @@ class TradingService:
             if not row or not int(row["active"]):
                 continue
             if row.get('broker_octype') == 'Cover':
+                continue
+            if not self.positions.wave_quantity(row) or self.positions.has_pending(row):
                 continue
             if row.get('order_origin') == 'external_position' and not row.get('auto_exit'):
                 continue  # adopted inventory waits for an explicit risk-settings save
@@ -1576,6 +1607,10 @@ class TradingService:
             **self.breakeven_settings(),
             **self.profit_lock_settings(),
             "curve_entry": self.curve_entry.snapshot(),
+            "core_supertrends": self.positions.preview(),
+            "core_position": self.positions.policy().public(),
+            "core_config_error": self.positions.config_error,
+            "position_error": self.positions.error,
             "error": error,
             **({"orders": self.orders()} if include_orders else {}),
         }
@@ -1671,6 +1706,11 @@ class TradingService:
 
     @risk_locked
     def place_order(self, request: dict) -> dict:
+        role = request.get('position_role', 'swing')
+        if role not in {'swing', 'core'}:
+            raise ValueError('部位類型必須是 swing 或 core')
+        if self.positions.error or any(a['state'] in {'unknown','submitting'} for a in self.positions.attempts()):
+            raise ValueError('部位平倉或承接結果待核對，暫停新倉')
         order_request = OrderRequest(**{
             key: value for key, value in request.items() if key in OrderRequest.__dataclass_fields__
         })
@@ -1693,7 +1733,7 @@ class TradingService:
         contracts = {item["code"]: item for item in self.contracts()}
         if contract_code not in contracts:
             raise ValueError("請選擇有效的微型臺指期貨月份合約")
-        atr, _ = self._risk_context(self.code)
+        atr = 0. if role == 'core' else self._risk_context(self.code)[0]
         curve_id = request.get("curve_id")
         if curve_id is not None:
             with db.session(self.db_path) as conn:
@@ -1707,6 +1747,8 @@ class TradingService:
         self._validate_connected_mode()
         contract = self._find_contract(contract_code)
         canonical_code = str(contract.code)
+        if any((a['contract_code'],a['action']) == (canonical_code,action) for a in self.positions.attempts()):
+            raise ValueError('同方向平倉尚未完成，請先核對剩餘部位再新增進場')
         tick = float(_value(contract, "tick", 1) or 1)
         with self._lock:
             self._subscribe(contract)
@@ -1718,8 +1760,12 @@ class TradingService:
         if price_type == "LMT" and price <= 0:
             raise ValueError("依最小跳動單位調整後限價必須大於 0")
         self._validate_order_market(canonical_code)
+        core_stop, core_st = self.positions.initial_stop(canonical_code, action) if role == 'core' else (None, None)
+        if role == 'core' and curve_id is not None:
+            raise ValueError('底單使用 SuperTrend 與回撤保本，不接受停利曲線')
         preview_price = price if price_type == "LMT" else None
-        stop, target = (stop_target_prices(action, preview_price, atr) if preview_price else (None, None))
+        stop, target = ((core_stop,None) if role=='core' else
+                        stop_target_prices(action, preview_price, atr) if preview_price else (None, None))
         stop = None if stop is None else align_tick(stop, tick)
         target = None if target is None or curve_id is not None else align_tick(target, tick)
         row_id = str(uuid.uuid4())
@@ -1743,6 +1789,12 @@ class TradingService:
             if getattr(self, 'latency', None) is not None:
                 link_order(conn, row_id)
             conn.commit()
+        if role == 'core':
+            with db.session(self.db_path) as conn:
+                conn.execute('UPDATE managed_orders SET stop_price=?,target_price=NULL,breakeven_enabled=0,'
+                             'profit_lock_enabled=0,levels_customized=1 WHERE id=?', (core_stop,row_id))
+                conn.commit()
+            self.positions.create_core(self._active_order(row_id),core_stop,core_st)
         # Persist intent BEFORE broker I/O. A crash, timeout or failed DB update
         # leaves this claim visible and blocks repeat entry across restarts.
         sdk_completed = False
@@ -1779,9 +1831,11 @@ class TradingService:
         return self._public_order(self._active_order(row_id))
 
     def _editable_risk_order(self, row_id: str) -> dict:
-        row = self._active_order(row_id)
+        row = self.positions.lookup(row_id) or self._active_order(row_id)
         if not row or not row["active"]:
             raise KeyError("找不到有效的委託部位")
+        if self.positions.has_pending(row):
+            raise RiskConflict('此商品方向已有平倉處理中，不能修改出場設定')
         if int(row["filled_quantity"]) <= int(row["exit_filled_quantity"]):
             raise ValueError("需有已成交且未平倉的部位，才能變更出場設定")
         if row.get("triggered_at") or row.get("exit_trade_id") or row.get("exit_status"):
@@ -1807,6 +1861,11 @@ class TradingService:
                              breakeven_trigger_points: float | None = None,
                              breakeven_offset_points: float | None = None,
                              profit_lock_enabled: bool | None = None) -> dict:
+        strategy=self.positions.lookup(row_id)
+        if strategy and strategy.get('_core_position'):
+            return self.positions.update_risk(row_id,curve_id=curve_id,stop_price=stop_price,target_price=target_price,
+                breakeven_enabled=breakeven_enabled,profit_lock_enabled=profit_lock_enabled,
+                risk_revision=risk_revision,confirmed=confirmed)
         row = self._editable_risk_order(row_id)
         if profit_lock_enabled is None:
             profit_lock_enabled = bool(row.get('profit_lock_enabled'))
@@ -1893,6 +1952,15 @@ class TradingService:
             return self._public_order(row)
         now = self._now().isoformat(sep=" ")
         with db.session(self.db_path) as conn:
+            if row.get('_strategy_position'):
+                from position_manager import save_core
+                stored=self.positions.lookup(row_id)
+                if stored['risk_revision'] != risk_revision:
+                    raise RiskConflict('策略出場設定已更新，請重新核對')
+                save_core(conn,{**row,**desired,'risk_revision':risk_revision+1,'updated_at':now})
+                self._risk_settings_saved(conn,row_id,now)
+                conn.commit()
+                return self._public_order(self.positions.resolve(row_id))
             cursor = conn.execute(
                 "UPDATE managed_orders SET curve_id = ?, stop_price = ?, target_price = ?, curve_check_from = ?, "
                 "breakeven_enabled = ?, breakeven_triggered_at = ?, breakeven_price = ?, levels_customized = 1, "
@@ -1969,6 +2037,12 @@ class TradingService:
 
     @risk_locked
     def cancel_entry(self, row_id: str) -> dict:
+        strategy=self.positions.lookup(row_id)
+        if strategy and strategy['origin_order_id'] != row_id:
+            core=self.positions.resolve(row_id)
+            self.cancel_entry(core['origin_order_id'])
+            self._sync_managed_orders(force=True)
+            return self._public_order(self.positions.resolve(row_id))
         """Cancel the unfilled remainder of a managed entry order."""
         row = self._active_order(row_id)
         if not row or not int(row["active"]):
@@ -2005,19 +2079,37 @@ class TradingService:
             refreshed = self._trades_by_id().get(str(row["entry_trade_id"]))
             if refreshed is not None:
                 self._persist_trade_state(row_id, entry=refreshed)
-        return self._public_order(self._active_order(row_id))
+        if strategy:
+            self._sync_managed_orders(force=True)
+        return self._public_order(self.positions.lookup(row_id) or self._active_order(row_id))
 
     def orders(self) -> list[dict]:
         with db.session(self.db_path) as conn:
-            rows = conn.execute("SELECT * FROM managed_orders WHERE code = ? AND simulation = ? ORDER BY created_at DESC LIMIT 30",
-                                (self.code, int(self.simulation))).fetchall()
+            rows = conn.execute('''SELECT * FROM managed_orders WHERE code=? AND simulation=? AND active=1
+                UNION SELECT * FROM (SELECT * FROM managed_orders WHERE code=? AND simulation=? ORDER BY created_at DESC LIMIT 30)
+                ORDER BY created_at DESC''', (self.code,int(self.simulation),self.code,int(self.simulation))).fetchall()
         result = []
+        strategies=self.positions.cores(include_closed=True)
+        origins={row['origin_order_id'] for row in strategies}
         for row in rows:
+            if row['id'] in origins:
+                continue
             item = self._public_order(dict(row))
             result.append(item)
+        result.extend(self._public_order(row) for row in strategies)
         return result
 
+    @risk_locked
+    def close_position(self, position_id, **payload):
+        return self.positions.close(position_id, **payload)
+
+    @risk_locked
+    def set_position_role(self, position_id, **payload):
+        self._sync_managed_orders(force=True)
+        return self.positions.convert(position_id, **payload)
+
     def _public_order(self, row: dict) -> dict:
+        row = self.positions.describe(row)
         item = {key: row.get(key) for key in (
             "id", "code", "contract_code", "action", "quantity", "filled_quantity",
             "avg_fill_price", "price", "price_type", "order_type", "atr", "stop_price",
@@ -2027,13 +2119,14 @@ class TradingService:
             "entry_status", "exit_trade_id", "exit_status", "exit_filled_quantity", "external_exit_quantity", "avg_exit_price",
             "broker_octype", "reconciled_order_id", "exit_status_code", "order_origin",
             "triggered_at", "trigger_reason", "last_quote", "last_quote_at", "active",
-            "error", "created_at", "updated_at",
+            "error", "created_at", "updated_at", "position_role", "manageable_quantity", "position_revision",
+            "strategy_entry_price", "broker_backing_lots", "supertrend", "supertrend_error", "close_attempt", "core_position_id", "core_reserved_quantity", "origin_order_id", "strategy_managed",
         )}
         item.update(self._order_breakeven_settings(row))
-        policy = self._profit_lock_policy()
+        policy = self.positions.policy() if row.get('_core_position') else self._profit_lock_policy()
         item.update(policy.public())
         item.update(policy.order_settings(float(row.get('profit_lock_peak_points') or 0)))
-        item['profit_lock_config_error'] = self._profit_lock_config_error
+        item['profit_lock_config_error'] = self.positions.config_error if row.get('_core_position') else self._profit_lock_config_error
         item['curve_timeframe'] = None
         item['curve_kind'] = None
         if row.get('curve_id') is not None:

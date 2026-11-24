@@ -349,6 +349,7 @@ def connect(path: Path | str = DEFAULT_DB_PATH, *, timeout: float = 30.0) -> sql
 # Columns added after the first release.  sqlite has no "ADD COLUMN IF NOT
 # EXISTS", so each one is applied only when missing.
 MIGRATIONS: tuple[tuple[str, str, str], ...] = (
+    ('curve_entries', 'position_role', "ALTER TABLE curve_entries ADD COLUMN position_role TEXT NOT NULL DEFAULT 'swing'"),
     ("broker_order_identities", "ordno", "ALTER TABLE broker_order_identities ADD COLUMN ordno TEXT NOT NULL DEFAULT ''"),
     ("managed_orders", "broker_octype", "ALTER TABLE managed_orders ADD COLUMN broker_octype TEXT"),
     ("managed_orders", "reconciled_order_id", "ALTER TABLE managed_orders ADD COLUMN reconciled_order_id TEXT"),
@@ -409,9 +410,11 @@ def _migrate_trendline_timeframes(conn):
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
+    from position_manager import SCHEMA as POSITION_SCHEMA
     from pnl_calendar import SCHEMA as PNL_SCHEMA
     from latency_trace import SCHEMA as LATENCY_SCHEMA
     conn.executescript(SCHEMA)
+    conn.executescript(POSITION_SCHEMA)
     conn.executescript(PNL_SCHEMA)
     conn.executescript(LATENCY_SCHEMA)
     from order_reconciliation import SCHEMA as RECONCILIATION_SCHEMA

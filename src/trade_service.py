@@ -197,7 +197,8 @@ class ClosedMinuteEntry(CurveEntryController):
                 with trace_scope(**timing):
                     result = service.place_order(dict(contract_code=entry['contract_code'], action=entry['action'],
                         quantity=entry['quantity'], price=0, price_type='MKT', order_type='IOC',
-                        simulation=entry['simulation'], confirmed=True))
+                        simulation=entry['simulation'], confirmed=True,
+                        **({'position_role':'core'} if entry.get('position_role')=='core' else {})))
                 self._update(entry['id'], state='triggered', order_id=result['id'], triggered_at=mh.iso(now), error=None)
             except Exception:
                 # Keep the claim, even if the transport accepted then lost its response.
@@ -429,6 +430,7 @@ class IndependentTradingService(TradingService):
                       row['entry_status'] == 'Filled' and not row['filled_quantity'] or
                       row.get('exit_trade_id') and row.get('exit_status') not in terminal
                       for row in rows)
+        pending = pending or bool(self.positions.attempts())
         interval = (self.health_settings.pending_order_sync_seconds if pending
                     else self.health_settings.order_sync_seconds)
         if force or self._monotonic() - self.last_rpc_sync >= interval:
@@ -1086,6 +1088,8 @@ class IndependentTradingService(TradingService):
         status.setdefault('mode', '模擬環境' if self.simulation else '正式環境')
         status.update(self.breakeven_settings())
         status.update(self.profit_lock_settings())
+        status.update(core_supertrends=self.positions.preview(),core_position=self.positions.policy().public(),
+                      core_config_error=self.positions.config_error,position_error=self.positions.error)
         contract_bars = {code: self.closed_price({'contract_code': code}) is not None for code in self._wanted}
         manual_errors = {code: self._manual_order_market_error(code) for code in self._wanted}
         market_quotes = {code: dict(price=quote['price'], at=mh.iso(quote['at']),

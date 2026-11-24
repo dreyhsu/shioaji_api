@@ -44,7 +44,7 @@ class CurveEntryController:
                          (*values.values(), entry_id))
             conn.commit()
 
-    def arm(self, curve_id, contract_code, quantity, *, simulation, confirmed, action="Buy"):
+    def arm(self, curve_id, contract_code, quantity, *, simulation, confirmed, action="Buy", position_role='swing'):
         service = self.service
         with service._lock:
             validate_request(OrderRequest(contract_code, action, quantity, price_type="MKT", order_type="IOC",
@@ -58,7 +58,13 @@ class CurveEntryController:
             if contract_code not in contracts:
                 raise ValueError("請選擇有效的月份合約")
             service._validate_connected_mode()
-            service._risk_context(service.code)
+            if position_role not in {'core','swing'}:
+                raise ValueError('部位類型必須是 swing 或 core')
+            if position_role == 'core':
+                contract = service._find_contract(contract_code)
+                service.positions.initial_stop(str(contract.code),action)
+            else:
+                service._risk_context(service.code)
             curve = self._curve(curve_id)
             now = pd.Timestamp(service._now())
             with db.session(service.db_path) as conn:
@@ -72,9 +78,9 @@ class CurveEntryController:
                 with db.session(service.db_path) as conn:
                     conn.execute(
                         "INSERT INTO curve_entries (code, simulation, curve_id, contract_code, quantity, action, "
-                        "state, armed_at, check_from) VALUES (?, ?, ?, ?, ?, ?, 'armed', ?, ?)",
+                        "state, armed_at, check_from, position_role) VALUES (?, ?, ?, ?, ?, ?, 'armed', ?, ?, ?)",
                         (service.code, int(simulation), curve_id, contract_code, quantity, action,
-                         now.isoformat(sep=" "), now.ceil("min").isoformat(sep=" ")),
+                         now.isoformat(sep=" "), now.ceil("min").isoformat(sep=" "),position_role),
                     )
                     conn.commit()
             except sqlite3.IntegrityError as error:
@@ -144,6 +150,7 @@ class CurveEntryController:
                 "contract_code": entry["contract_code"], "action": entry["action"], "quantity": entry["quantity"],
                 "price_type": "MKT", "order_type": "IOC", "price": 0, "confirmed": True,
                 "simulation": entry["simulation"],
+                **({'position_role':'core'} if entry.get('position_role')=='core' else {}),
             })
             self._update(entry["id"], state="triggered", order_id=result["id"], triggered_at=now.isoformat(sep=" "))
         except Exception as error:

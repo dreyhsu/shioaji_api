@@ -45,6 +45,7 @@ class MockRuntime:
         self.service._ledger_mode = 'mock'
         with db.session(self.db_path) as conn:
             db.upsert_minute_bars(conn, self.code, self.bars.iloc[:self.cursor])
+            db.upsert_minute_bars(conn, self.broker.contract.code, self.bars.iloc[:self.cursor])
         self.service.ensure_connected()
         self.service.subscribe_contract(self.broker.contract.symbol)
         if self.cursor:
@@ -84,6 +85,7 @@ class MockRuntime:
                 self.cursor += 1
                 with db.session(self.db_path) as conn:
                     db.upsert_minute_bars(conn, self.code, row)
+                    db.upsert_minute_bars(conn, self.broker.contract.code, row)
                 self.broker.publish(float(row.iloc[0]["close"]))
                 self.sync()
             if self.cursor == len(self.bars):
@@ -106,7 +108,9 @@ class MockRuntime:
             self.service.close()
             # This path was created by this runtime and cannot be a user database.
             with db.session(self.db_path) as conn:
-                for table in ("pnl_fills", "pnl_order_metadata", "curve_entries", "managed_orders", "trendlines", "minute_bars"):
+                for table in ("core_allocations", "core_positions", "core_stop_levels", "position_exit_attempts", "position_exit_fills", "position_events",
+                              "managed_profit_lock_ticks", "managed_tick_exit_hits", "managed_tick_risk_rules",
+                              "pnl_fills", "pnl_order_metadata", "curve_entries", "managed_orders", "trendlines", "minute_bars"):
                     conn.execute(f"DELETE FROM {table}")
                 conn.commit()
             self._initialize()

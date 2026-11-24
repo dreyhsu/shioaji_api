@@ -31,20 +31,22 @@ from latency_trace import trace_scope, order_link, link_order
 from trading import RiskConfirmation, RiskConflict
 from trading_models import (OrderIn, TradeLevelsIn, TradeCurveIn, TradeCurveSelectionIn,
                             TradeRiskSettingsIn, ContractSubscriptionIn, CurveEntryIn, ExternalPositionIn,
-                            ReconciliationPreviewIn, ReconciliationApplyIn)
+                            ReconciliationPreviewIn, ReconciliationApplyIn, PositionActionIn, CorePositionActionIn)
 
 COMMAND_MODELS = dict(place_order=OrderIn, arm_curve=CurveEntryIn, subscribe=ContractSubscriptionIn,
     update_levels=TradeLevelsIn, update_risk=TradeRiskSettingsIn, update_curve=TradeCurveIn,
     select_curve=TradeCurveSelectionIn, adopt_external=ExternalPositionIn,
-    preview_reconciliation=ReconciliationPreviewIn, apply_reconciliation=ReconciliationApplyIn)
-TARGETS = {'cancel_entry', 'update_levels', 'update_risk', 'update_curve', 'select_curve'}
+    preview_reconciliation=ReconciliationPreviewIn, apply_reconciliation=ReconciliationApplyIn,
+    close_position=PositionActionIn, set_position_role=CorePositionActionIn)
+TARGETS = {'cancel_entry', 'update_levels', 'update_risk', 'update_curve', 'select_curve', 'close_position','set_position_role'}
 
 
 class Command(BaseModel):
     id: str = Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_-]+$')
     name: Literal['place_order', 'arm_curve', 'cancel_curve', 'subscribe', 'cancel_entry',
                   'update_levels', 'update_risk', 'update_curve', 'select_curve', 'adopt_external',
-                  'refresh_reconciliation', 'preview_reconciliation', 'apply_reconciliation']
+                  'refresh_reconciliation', 'preview_reconciliation', 'apply_reconciliation',
+                  'close_position', 'set_position_role']
     target: str | None = Field(default=None, max_length=128)
     payload: dict = Field(default_factory=dict)
 
@@ -58,6 +60,8 @@ class Command(BaseModel):
             if self.payload.keys() - model.model_fields.keys():
                 raise ValueError('指令包含不支援的欄位')
             payload = model.model_validate(self.payload).model_dump()
+            if self.name in {'place_order','arm_curve'} and payload.get('position_role') == 'swing':
+                payload.pop('position_role')  # preserve pre-upgrade idempotency documents
             if self.name == 'update_risk' and payload.get('profit_lock_enabled') is None:
                 # Keep pre-feature command documents identical across upgrades.
                 # Omission means preserve the setting; explicit False means disable.
@@ -175,6 +179,10 @@ class TradeRuntime:
 
     def execute(self, command):
         s, payload, target = self.service, command['payload'], command['target']
+        if command['name'] == 'close_position':
+            return s.close_position(target, **payload)
+        if command['name'] == 'set_position_role':
+            return s.set_position_role(target, **payload)
         if command['name'].endswith('_reconciliation'):
             from latency_trace import trace_values
             return reconciliation.execute(s, command['name'], payload, trace_values()['command_id'])

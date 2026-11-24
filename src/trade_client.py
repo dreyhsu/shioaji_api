@@ -125,6 +125,12 @@ class TradeClient:
     def cancel_entry(self, row_id):
         return self._command('cancel_entry', target=row_id)
 
+    def close_position(self, row_id, **payload):
+        return self._command('close_position', payload, row_id)
+
+    def set_position_role(self, row_id, **payload):
+        return self._command('set_position_role', payload, row_id)
+
     def update_levels(self, row_id, stop, target):
         return self._command('update_levels', {'stop_price': stop, 'target_price': target}, row_id)
 

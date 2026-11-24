@@ -28,6 +28,7 @@ import gap_zones
 import supertrend_alerts
 from session_open_alerts import SessionOpenAlerts
 from supertrend_near_alerts import SupertrendNearAlerts
+from pullback_alerts import PullbackAlerts
 from monitor_notify import MonitorNotifier
 from latency_trace import LatencyRecorder
 import market_health as mh
@@ -582,6 +583,7 @@ class MonitorRuntime:
         self.ready_since = None
         self.open_alerts = SessionOpenAlerts(config.code, config.mode, started_at=clock())
         self.near_alerts = SupertrendNearAlerts()
+        self.pullback_alerts = PullbackAlerts()
         self.audit_path = Path(config.db_path).resolve().parent / 'logs' / 'monitor.log'
         conn.executescript('''
             CREATE TABLE IF NOT EXISTS monitor_fetch_events (
@@ -836,6 +838,24 @@ class MonitorRuntime:
             return False, 'tick_health_missing_or_invalid'
         return True, None
 
+    def _check_pullback_alerts(self, calendar, now, ready):
+        rule = 'supertrend_bollinger_pullback'
+        if (not ready or self.last_state is None or self.config.code != self.config.signal_code
+                or self.config.mode == 'mock' or not self.config.enable_telegram
+                or not self.alerts.telegram_enabled or not self.alerts.enabled(rule)):
+            return 0
+        # Read the published canonical snapshot, after bar/tick sync committed.
+        quote = self.conn.execute('SELECT * FROM market_latest_quotes WHERE code=? AND mode=?',
+                                  (self.config.code, self.config.mode)).fetchone()
+        path = Path(self.config.fetcher_db).resolve()
+        health = mh.read_health(path.parent / '.health' / path.name / 'tick-fetcher.json')
+        candidates = self.pullback_alerts.candidates(
+            self.last_state.minute_bars, self.last_state.hourly, quote, health, calendar, now,
+            self.alerts, code=self.config.code, mode=self.config.mode, source_db=str(path),
+            stale_seconds=self.settings.tick_stale_seconds)
+        return sum(send_rule(self.conn, self.config, self.alerts, candidate, now, notifier=self.notifier)
+                   for candidate in candidates)
+
     def step(self):
         if self._closed:
             return
@@ -893,6 +913,7 @@ class MonitorRuntime:
                         self.conn, self.config, self.alerts, candidate, minute, commit=False))
                 for alert_id, candidate in jobs:
                     enqueue_claimed_rule(self.conn, self.config, candidate, alert_id, notifier=self.notifier)
+            self._check_pullback_alerts(calendar, now, ready)
             self.signals_ready = ready
             state = self.last_state
             self.last_fetch = self.monotonic()

@@ -103,16 +103,28 @@ def apply_contract(service, row, limit):
     cursor, last, prices, more = batch
     service._profit_lock_backlog[row['id']] = more
     updated = dict(row)
-    policy = service._profit_lock_policy()
+    policy = service.positions.policy() if row.get('_core_position') else service._profit_lock_policy()
     lock_hit = state['hit_at'] if state else None
     new_hit = None
+    levels = []
+    if row.get('_core_position'):
+        with db.read_session(service.db_path) as conn:
+            levels = [(pd.Timestamp(r[0]),r[1]) for r in conn.execute(
+                'SELECT effective_at,price FROM core_stop_levels WHERE core_id=? ORDER BY effective_at DESC LIMIT 16',(row['id'],))]
     for price, stamp in prices:
         if hit or lock_hit:
             break
         updated.update(fixed_breakeven(service, updated, price))
         if pd.Timestamp(stamp) >= lock_since:
             updated.update(TradingService._profit_lock_updates(service, updated, price, policy=policy))
-        reason = crossed_exit(row['action'], price, updated['stop_price'],
+        stop = updated['stop_price']
+        if levels:
+            # A newly confirmed hour must not retroactively stop an older tick.
+            stop = next((value for at,value in levels if at<=pd.Timestamp(stamp)),row.get('previous_stop_price',stop))
+            lock = updated.get('profit_lock_price')
+            if lock is not None:
+                stop = max(stop,lock) if row['action']=='Buy' else min(stop,lock)
+        reason = crossed_exit(row['action'], price, stop,
                               None if row.get('curve_id') else row.get('target_price'))
         if reason:
             new_hit = reason, stamp
@@ -130,9 +142,13 @@ def apply_contract(service, row, limit):
     with closing(db.connect(service.db_path)) as conn, conn:
         risk_changed = int(any(key not in {'profit_lock_peak_points','profit_lock_started_at'} for key in changes))
         if changes:
-            conn.execute('UPDATE managed_orders SET ' + ','.join(f'{key}=?' for key in changes)
-                         + ',risk_revision=risk_revision+?,updated_at=? WHERE id=?',
-                         (*changes.values(),risk_changed,str(now),row['id']))
+            if row.get('_strategy_position'):
+                from position_manager import save_core
+                save_core(conn,{**row,**changes,'risk_revision':row['risk_revision']+risk_changed,'updated_at':str(now)})
+            else:
+                conn.execute('UPDATE managed_orders SET ' + ','.join(f'{key}=?' for key in changes)
+                             + ',risk_revision=risk_revision+?,updated_at=? WHERE id=?',
+                             (*changes.values(),risk_changed,str(now),row['id']))
         conn.execute('INSERT OR REPLACE INTO managed_profit_lock_ticks VALUES (?,?,?,?)', (row['id'], *next_state))
         if new_hit:
             conn.execute('INSERT OR IGNORE INTO managed_tick_exit_hits VALUES (?,?,?)', (row['id'], *new_hit))

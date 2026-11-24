@@ -64,6 +64,7 @@ DEFAULTS: dict[str, Any] = {
     "gap_filled": {"enabled": True},
     "supertrend_opposite": {"enabled": True},
     "supertrend_near": {"enabled": True, "distance_percent": 0.5, "cooldown_minutes": 10},
+    "supertrend_bollinger_pullback": {"enabled": True, "cooldown_minutes": 30},
     "session_open_supertrend": {"enabled": True, "monitor_minutes": 30, "cooldown_minutes": 5},
     "cooldown_minutes": 10,
     "support_bottom_third": {"enabled": True, "zone_max": 1 / 3},
@@ -116,6 +117,15 @@ def merge_config(user: dict | None) -> dict:
         if (isinstance(value, bool) or not isinstance(value, (int, float))
                 or not math.isfinite(value) or value < 0):
             raise ValueError(f"supertrend_near.{name} must be finite and nonnegative")
+    pullback = merged["supertrend_bollinger_pullback"]
+    if not isinstance(pullback, dict):
+        raise ValueError("supertrend_bollinger_pullback must be a JSON object")
+    if not isinstance(pullback["enabled"], bool):
+        raise ValueError("supertrend_bollinger_pullback.enabled must be a JSON boolean")
+    value = pullback["cooldown_minutes"]
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or value < 0):
+        raise ValueError("supertrend_bollinger_pullback.cooldown_minutes must be finite and nonnegative")
     return merged
 
 

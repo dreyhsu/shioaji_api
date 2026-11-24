@@ -11,6 +11,7 @@
   const riskErrors = new Map();
   const cancellingOrders = new Set();
   const cancelErrors = new Map();
+  const positionBusy = new Set();
   let curvesListKey = null;
   let curveOptionsKey = null;
   let riskNotice = '';
@@ -198,6 +199,8 @@
   function setMode(info) {
     state.mock = Boolean(info.mock);
     state.simulation = Boolean(info.simulation);
+    state.coreSupertrends = info.core_supertrends || {};
+    state.corePolicy = info.core_position || {};
     state.connected = Boolean(info.connected);
     if (Array.isArray(info.entry_contracts)) setContracts(info.entry_contracts);
     const selected = selectedContract();
@@ -310,7 +313,29 @@
     return $('entry-direction').querySelector('button.active')?.dataset.action || 'Buy';
   }
 
+  function coreStopPrice(st, action, tick) {
+    if (!st || !Number.isFinite(Number(st.value))) return null;
+    tick = Number(tick) || 1;
+    const units = Number(st.value) / tick;
+    return (action === 'Buy' ? Math.ceil(units - 1e-9) : Math.floor(units + 1e-9)) * tick;
+  }
+
   function renderPreview() {
+    const core = $('trade-position-role')?.value === 'core';
+    $('trade-curve').disabled = core;
+    if (core) {
+      const contract = selectedContract();
+      const st = state.coreSupertrends?.[contract?.code];
+      const direction = currentAction() === 'Buy' ? 1 : -1;
+      const valid = st && !st.error && Number(st.direction) === direction;
+      const policy = state.corePolicy || {};
+      const ratio = policy.profit_lock_tiers?.[0]?.giveback_ratio ?? 0.5;
+      $('trade-preview').textContent = valid
+        ? `底單：${contract.code} 已收定 1h SuperTrend ${number(coreStopPrice(st,currentAction(),contract.tick))}（${st.source_time}）；每小時只收緊。最高浮盈達 ${number(policy.profit_lock_trigger_points ?? 1000)} 點後保留 ${number((1-ratio)*100)}%，無固定停利。`
+        : `底單尚不可建立：${st?.error || '月份合約 1h SuperTrend 未就緒或方向不符'}`;
+      $('trade-submit').disabled = !valid || !state.connected || !state.manualReady || busy;
+      return;
+    }
     const priceType = $('trade-price-type').value;
     const entry = priceType === 'LMT' ? Number($('trade-price').value) : Number(state.price);
     const atr = Number(state.atr);
@@ -342,6 +367,14 @@
   }
 
   function orderStatus(order) {
+    if (order.close_attempt) {
+      const attempt = order.close_attempt;
+      if (attempt.state === 'settled' && Number(order.manageable_quantity)===0 && Number(attempt.filled_quantity)>0) return '已平倉 · 券商確認';
+      if (attempt.state === 'unknown' || attempt.state === 'submitting') return '平倉結果待核對 · 不自動重送';
+      if (attempt.state === 'waiting_cancel') return '先取消進場餘量，再平剩餘部位';
+      if (!['settled','cancelled'].includes(attempt.state)) return `平倉處理中 · 已成交 ${attempt.filled_quantity || 0}/${attempt.quantity} 口`;
+      if (attempt.state === 'settled' && Number(order.manageable_quantity)>0) return `本次已平 ${attempt.filled_quantity || 0} 口 · 剩餘 ${order.manageable_quantity} 口可再平`;
+    }
     if (order.order_origin === 'external_order' && order.broker_octype === 'Cover') {
       const filled = Number(order.broker_order_filled_quantity || 0);
       return order.entry_status === 'Filled' ? `App 平倉已成交 ${filled} 口 · 部位自動同步`
@@ -380,6 +413,8 @@
   }
 
   function canCancelEntry(order) {
+    if ((order.core_position_id && !Number(order.manageable_quantity)) ||
+        order.close_attempt && !['settled','cancelled'].includes(order.close_attempt.state)) return false;
     return Boolean(Number(order.active))
       && !['Filled', 'Cancelled', 'Failed', 'Rejected'].includes(order.entry_status)
       && !order.triggered_at && !order.exit_trade_id && !order.exit_status;
@@ -388,8 +423,9 @@
   function canManageCurve(order) {
     return Boolean(Number(order.active))
       && order.broker_octype !== 'Cover'
-      && Number(order.filled_quantity) > Number(order.exit_filled_quantity)
-      && !order.triggered_at && !order.exit_trade_id && !order.exit_status;
+      && Number(order.manageable_quantity ?? (Number(order.filled_quantity) - Number(order.exit_filled_quantity))) > 0
+      && !order.triggered_at && !order.exit_trade_id && !order.exit_status
+      && (!order.close_attempt || ['settled','cancelled'].includes(order.close_attempt.state));
   }
 
   function riskValues(order) {
@@ -406,7 +442,7 @@
       target: Math.round((entry + direction * 2 * atr) / tick) * tick,
     } : {};
     return { curve_id: order.curve_id || null, stop_price: order.stop_price ?? order.default_stop_price ?? defaults.stop ?? null,
-      target_price: order.target_price ?? order.default_target_price ?? defaults.target ?? null, breakeven_enabled: pendingAdoption || Boolean(order.breakeven_enabled),
+      target_price: order.position_role === 'core' ? null : order.target_price ?? order.default_target_price ?? defaults.target ?? null, breakeven_enabled: pendingAdoption || Boolean(order.breakeven_enabled),
       breakeven_trigger_points: order.breakeven_trigger_points,
       breakeven_offset_points: order.breakeven_offset_points,
       profit_lock_enabled: pendingAdoption || Boolean(order.profit_lock_enabled),
@@ -437,6 +473,7 @@
     const stop = Number(values.stop_price);
     const target = Number(values.target_price);
     return { ...order, ...values, risk_status: orderStatus(order), risk_editable: canManageCurve(order) && !riskSaving.has(order.id),
+      filled_quantity: Number(order.exit_filled_quantity || 0) + Number(order.manageable_quantity ?? Math.max(0,Number(order.filled_quantity || 0)-Number(order.exit_filled_quantity || 0))),
       curve_timeframe: state.curves.find((curve) => Number(curve.id) === Number(values.curve_id))?.timeframe || order.curve_timeframe,
       curve_kind: state.curves.find((curve) => Number(curve.id) === Number(values.curve_id))?.kind || order.curve_kind,
       stop_price: values.stop_price !== '' && Number.isFinite(stop) && stop > 0 ? stop : order.stop_price,
@@ -470,7 +507,7 @@
         if (document.activeElement !== input) input.value = value ?? '';
       }
       $('risk-target').readOnly = Boolean(values.curve_id);
-      $('risk-target').required = !values.curve_id;
+      $('risk-target').required = !values.curve_id && order.position_role !== 'core';
       $('risk-target').placeholder = values.curve_id && target == null ? '線條暫不可用' : '';
       $('risk-breakeven').checked = values.breakeven_enabled;
       $('risk-profit-lock').checked = values.profit_lock_enabled;
@@ -499,6 +536,11 @@
       $('risk-state').textContent = status;
       $('risk-state').classList.toggle('bad', stale || riskErrors.has(order.id));
       for (const input of editor.querySelectorAll('input, select, button')) input.disabled = riskSaving.has(order.id);
+      if (order.position_role === 'core') {
+        for (const id of ['risk-mode','risk-target','risk-breakeven','risk-breakeven-trigger','risk-breakeven-offset','risk-profit-lock']) $(id).disabled = true;
+        $('risk-profit-lock-label').textContent = `底單專用：達 ${number(order.profit_lock_trigger_points)} 點後保護最高浮盈 ${number((1-Number(order.profit_lock_giveback_ratio))*100)}%`;
+        $('risk-state').textContent += ` 底單停損只收緊；1h 來源 ${order.supertrend?.source_time || '待確認'}。${order.supertrend_error || ''}`;
+      }
       $('risk-save').disabled = riskSaving.has(order.id) || !riskDrafts.has(order.id) || stale;
     }
     window.SNRChart?.setTradeOrder(effectiveRiskOrder(order));
@@ -534,7 +576,7 @@
     const payload = { ...draft, stop_price: Number(draft.stop_price),
       breakeven_trigger_points: Number(draft.breakeven_trigger_points),
       breakeven_offset_points: Number(draft.breakeven_offset_points),
-      target_price: draft.curve_id ? null : Number(draft.target_price) };
+      target_price: draft.curve_id || state.orders.find((order) => order.id===id)?.position_role==='core' ? null : Number(draft.target_price) };
     riskSaving.add(id);
     renderRiskEditor();
     try {
@@ -624,21 +666,31 @@
       renderRiskEditor();
       return;
     }
-    const active = state.orders.filter((order) => Number(order.active));
-    if (!state.selectedId || !state.orders.some((order) => order.id === state.selectedId)) {
-      state.selectedId = (active[0] || state.orders[0]).id;
+    const visibleOrders=state.orders.filter((order) => !((order.core_position_id || Number(order.core_reserved_quantity)>0) && !Number(order.manageable_quantity)));
+    const active = visibleOrders.filter((order) => Number(order.active));
+    if (!state.selectedId || !visibleOrders.some((order) => order.id === state.selectedId)) {
+      state.selectedId = (active[0] || visibleOrders[0])?.id;
     }
-    list.innerHTML = state.orders.map((order) => {
+    list.innerHTML = visibleOrders.map((order) => {
       const selected = order.id === state.selectedId;
       const side = order.broker_octype === 'Cover'
         ? (order.action === 'Buy' ? '買進平倉' : '賣出平倉') : (order.action === 'Buy' ? '多單' : '空單');
       const filled = Number((order.broker_octype === 'Cover' ? order.broker_order_filled_quantity : order.filled_quantity) || 0);
       const entry = filled > 0 ? order.avg_fill_price : order.price;
-      const quantityLabel = Number(order.exit_filled_quantity) > 0
+      const quantityLabel = Number(order.core_reserved_quantity)>0
+        ? `波段剩餘 ${order.manageable_quantity} 口 · 券商批次另承接底單 ${order.core_reserved_quantity} 口`
+        : Number(order.exit_filled_quantity) > 0
         ? `剩餘 ${Math.max(0, filled - Number(order.exit_filled_quantity))} 口 · 已平 ${order.exit_filled_quantity}／原成交 ${filled} 口`
         : `${filled}/${order.quantity} 口`;
       const entryLabel = filled > 0 ? '成交均價' : '委託價';
       const actions = [];
+      const closePending = order.close_attempt && !['settled','cancelled'].includes(order.close_attempt.state);
+      if (Number(order.active) && Number(order.manageable_quantity)>0 && order.broker_octype !== 'Cover') {
+        actions.push(`<button type="button" class="cancel-entry" data-close-position="${escapeHtml(order.id)}" ${positionBusy.has(order.id) || closePending || order.exit_trade_id || order.exit_status ? 'disabled' : ''}>${closePending ? '等待平倉確認…' : '平倉'}</button>`);
+        if (order.position_role !== 'core' && !order.triggered_at && !order.exit_trade_id && !order.exit_status && !closePending && ['Filled','Cancelled','Failed','Rejected'].includes(order.entry_status)) {
+          actions.push(`<button type="button" data-core-position="${escapeHtml(order.id)}" ${positionBusy.has(order.id) ? 'disabled' : ''}>設為底單</button>`);
+        }
+      }
       if (canManageCurve(order)) {
         actions.push(`<button type="button" data-edit-risk="${escapeHtml(order.id)}">編輯出場</button>`);
       }
@@ -646,8 +698,9 @@
       if (cancelErrors.has(order.id)) actions.push(`<span class="cancel-error" role="alert">${escapeHtml(cancelErrors.get(order.id))}</span>`);
       const actionMarkup = actions.length ? `<div class="managed-order-actions">${actions.join('')}</div>` : '';
       return `<div class="managed-order ${selected ? 'selected' : ''}" data-order-id="${escapeHtml(order.id)}" tabindex="0">
-        <div class="managed-order-main"><b>${escapeHtml(order.contract_code)} · ${side} ${quantityLabel}</b><br>
-          <span class="managed-order-sub">${order.order_origin === 'external_order' ? 'App 委託已納管 · ' : order.order_origin === 'external_position' ? 'App 部位已納管 · ' : ''}${entryLabel} ${number(entry)} · ${order.broker_octype === 'Cover' ? '券商確認為平倉委託' : `停損 ${number(order.stop_price)} · ${order.curve_id ? `${order.curve_timeframe || ''} ${order.curve_kind === 'line' ? '直線' : '曲線'}；1m 收盤穿越停利` : `固定停利 ${number(order.target_price)}`}`}</span>
+        <div class="managed-order-main"><b>${order.broker_octype === 'Cover' ? '平倉委託' : order.position_role === 'core' ? '底單' : '波段單'} · ${escapeHtml(order.contract_code)} · ${side} ${quantityLabel}</b><br>
+          <span class="managed-order-sub">${order.order_origin === 'external_order' ? 'App 委託已納管 · ' : order.order_origin === 'external_position' ? 'App 部位已納管 · ' : ''}${entryLabel} ${number(entry)} · ${order.broker_octype === 'Cover' ? '券商確認為平倉委託' : `停損 ${number(order.stop_price)} · ${order.position_role === 'core' ? '1h SuperTrend 追蹤 · 無固定停利' : order.curve_id ? `${order.curve_timeframe || ''} ${order.curve_kind === 'line' ? '直線' : '曲線'}；tick 碰線停利` : `固定停利 ${number(order.target_price)}`}`}</span>
+          ${order.strategy_managed ? `<br><span class="managed-order-sub">策略成本 ${number(order.strategy_entry_price)} · 券商承接 ${escapeHtml((order.broker_backing_lots || []).map((lot) => `${lot.quantity}口 @ ${number(lot.broker_entry_price)}`).join('、') || '待成交核對')} · 可平 ${order.manageable_quantity} 口</span>` : ''}
         </div><span class="order-status ${order.active ? 'active' : ''}">${escapeHtml(orderStatus(order))}</span>${actionMarkup}</div>`;
     }).join('');
     list.querySelectorAll('[data-order-id]').forEach((item) => {
@@ -666,6 +719,14 @@
         if (order) cancelEntry(order);
       });
     });
+    for (const [selector, core] of [['[data-close-position]',false],['[data-core-position]',true]]) {
+      list.querySelectorAll(selector).forEach((button) => button.addEventListener('click',(event) => {
+        event.stopPropagation();
+        const id = core ? button.dataset.corePosition : button.dataset.closePosition;
+        const order = state.orders.find((item) => item.id === id);
+        if (order) void positionAction(order,core);
+      }));
+    }
     list.querySelectorAll('[data-edit-risk]').forEach((button) => {
       button.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -674,6 +735,36 @@
       });
     });
     renderRiskEditor();
+  }
+
+  async function positionAction(order, core) {
+    if (positionBusy.has(order.id)) return;
+    const st = state.coreSupertrends?.[order.contract_code];
+    const policy = state.corePolicy || {};
+    let previewStop=coreStopPrice(st,order.action,order.contract_tick);
+    if (core) {
+      for (const floor of [order.breakeven_price,order.profit_lock_price]) {
+        if (floor != null && previewStop != null) previewStop=order.action==='Buy' ? Math.max(previewStop,Number(floor)) : Math.min(previewStop,Number(floor));
+      }
+    }
+    const description = core
+      ? `新停損預設：${st?.error ? st.error : number(previewStop)}（${st?.source_time || '等待核對'}）\n原停損：${number(order.stop_price)}\n取消固定／畫線停利與固定保本；保留已生效保護。\n最高浮盈達 ${number(policy.profit_lock_trigger_points ?? 1000)} 點後，依 config 比例保護；從切換後有效 tick 起追蹤。`
+      : `以市價 MKT / IOC 平掉本單全部剩餘 ${order.manageable_quantity} 口。\n有未成交進場餘量時，先撤餘量再核對平倉。\n一次只送一筆 IOC，未全成交時請核對餘量再操作。`;
+    positionBusy.add(order.id);
+    renderOrders();
+    try {
+      if (!await confirmOperation(`環境：${state.mock ? '離線 Mock' : state.simulation ? '模擬' : '正式'}\n${core ? '設為底單' : '逐單平倉'}：${order.position_role === 'core' ? '底單' : '波段單'}\n商品：${order.contract_code}\n方向：${order.action === 'Buy' ? '多單' : '空單'}\n${description}\n\n確認${core ? '套用' : '平倉'}？`)) return;
+      const response = await tradeFetch(`/api/trading/positions/${encodeURIComponent(order.id)}/${core ? 'core' : 'close'}`,{
+        method:core ? 'PUT' : 'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({position_revision:order.position_revision,confirmed:true,...(core ? {expected_stop_price:previewStop,supertrend_source_time:st?.source_time} : {})}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : result.detail?.message || '操作未完成');
+      message(core ? '底單設定已保存。' : '平倉要求已接受，請查看券商成交與剩餘口數。');
+      if (core && result.id) state.selectedId=result.id;
+      await refreshTrading();
+    } catch (error) { message(error.message,true); }
+    finally { positionBusy.delete(order.id); renderOrders(); }
   }
 
   function selectOrder(id) {
@@ -753,9 +844,12 @@
     const quantity = Number($('entry-quantity').value);
     const validCurve = state.curves.some((curve) => String(curve.id) === $('entry-curve').value);
     $('entry-arm').textContent = '啟用一次突破' + (entryAction() === 'Sell' ? '做空' : '做多');
-    $('entry-arm').disabled = entryBusy || !state.connected || !entryEnabled || !selectedContract()
+    const coreEntry=$('entry-position-role')?.value==='core';
+    const st=state.coreSupertrends?.[selectedContract()?.code];
+    const coreReady=st && !st.error && Number(st.direction)===(entryAction()==='Buy' ? 1 : -1);
+    $('entry-arm').disabled = entryBusy || !state.connected || !entryEnabled || !selectedContract() || (coreEntry && !coreReady)
       || !validCurve || !Number.isInteger(quantity) || quantity < 1 || quantity > 100
-      || !(Number(state.atr) > 0) || ['armed', 'submitting'].includes(entry?.state);
+      || ($('entry-position-role')?.value !== 'core' && !(Number(state.atr) > 0)) || ['armed', 'submitting'].includes(entry?.state);
     $('entry-cancel').disabled = entryBusy || entry?.state !== 'armed';
   }
 
@@ -774,7 +868,10 @@
       const mode = state.mock ? '離線 Mock' : simulation ? '券商 Simulation' : '正式交易';
       const side = action === 'Sell' ? '向下突破做空（賣出）' : '向上突破做多（買進）';
       const curve = state.curves.find((item) => Number(item.id) === curveId);
-      if (!await confirmOperation(`環境：${mode}\n合約：${contract.code}\n線條：${curve ? curveLabel(curve) : '#' + curveId}\n訊號：相鄰已收盤 1 分 K 穿越\n方向：${side}\n口數：${quantity}\n委託：市價 MKT / IOC\n僅觸發一次，依成交均價設定停損 0.5 倍、停利 2 倍進場 1h ATR。\n確認啟用？`)) return;
+      const profile=$('entry-position-role')?.value==='core'
+        ? `底單：月份合約已收定 1h SuperTrend 停損，每小時只收緊；無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例保護。`
+        : '波段單：依成交均價設定停損 0.5 倍、停利 2 倍進場 1h ATR。';
+      if (!await confirmOperation(`環境：${mode}\n合約：${contract.code}\n線條：${curve ? curveLabel(curve) : '#' + curveId}\n訊號：相鄰已收盤 1 分 K 穿越\n方向：${side}\n口數：${quantity}\n委託：市價 MKT / IOC\n僅觸發一次。\n${profile}\n確認啟用？`)) return;
     }
     entryBusy = true;
     renderEntry();
@@ -782,7 +879,7 @@
       const response = await tradeFetch('/api/trading/curve-entry', {
         method: cancel ? 'DELETE' : 'POST', headers: { 'Content-Type': 'application/json' },
         ...(cancel ? {} : { body: JSON.stringify({ curve_id: curveId, contract_code: contract.code,
-          action, quantity, simulation, confirmed: true }) }),
+          action, quantity, simulation, confirmed: true, position_role:$('entry-position-role')?.value || 'swing' }) }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '請檢查輸入欄位');
@@ -829,7 +926,8 @@
     const priceType = $('trade-price-type').value;
     const orderType = $('trade-order-type').value;
     const price = Number($('trade-price').value || 0);
-    const curveId = $('trade-curve').value ? Number($('trade-curve').value) : null;
+    const role = $('trade-position-role')?.value || 'swing';
+    const curveId = role === 'core' ? null : $('trade-curve').value ? Number($('trade-curve').value) : null;
     if (priceType !== 'LMT' && orderType === 'ROD') {
       message('期貨市價／範圍市價不可搭配 ROD，請選擇 IOC 或 FOK。', true);
       return;
@@ -841,10 +939,10 @@
     const entry = priceType === 'LMT' ? price : state.price;
     const atr = state.atr;
     const side = action === 'Buy' ? '多單' : '空單';
-    const stop = entry && atr ? entry - (action === 'Buy' ? 1 : -1) * 0.5 * atr : null;
-    const target = entry && atr ? entry + (action === 'Buy' ? 1 : -1) * 2 * atr : null;
+    const stop = role === 'core' ? coreStopPrice(state.coreSupertrends?.[contract.code],action,contract.tick) : entry && atr ? entry - (action === 'Buy' ? 1 : -1) * 0.5 * atr : null;
+    const target = role === 'core' ? null : entry && atr ? entry + (action === 'Buy' ? 1 : -1) * 2 * atr : null;
     const summary = `環境：${simulation ? '模擬' : '正式'}\n商品：${contract.delivery_month} ${contract.name}\n方向：${side} · ${quantity} 口\n委託：${priceType} / ${orderType}${priceType === 'LMT' ? ' / ' + number(price) : ''}\n停損：${number(stop)}\n停利：${curveId ? `${curveLabel(state.curves.find((curve) => Number(curve.id) === curveId) || { id: curveId })}，1m K 收盤穿越觸發` : number(target)}\n\n確認送單？`;
-    if (!await confirmOperation(summary)) return;
+    if (!await confirmOperation(summary + (role === 'core' ? `\n底單：月份合約 1h SuperTrend 每小時只收緊；無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例回撤保護。` : '\n波段單'))) return;
     busy = true;
     $('trade-submit').disabled = true;
     message('委託送出中…');
@@ -853,13 +951,13 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contract_code: contract.code, action, quantity, price, price_type: priceType,
-          order_type: orderType, curve_id: curveId, simulation, confirmed: true,
+          order_type: orderType, curve_id: curveId, simulation, confirmed: true, position_role:role,
         }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || '委託失敗');
       message(`已送出委託 ${result.entry_trade_id}；狀態 ${result.entry_status || '處理中'}`);
-      state.selectedId = result.id;
+      state.selectedId = result.core_position_id || result.id;
       await refreshTrading();
     } catch (error) {
       message(error.message, true);
@@ -880,6 +978,8 @@
     subscribeSelectedContract(); refreshTrading(); renderPreview(); renderEntry();
   });
   $('trade-price').addEventListener('input', renderPreview);
+  $('trade-position-role')?.addEventListener('change', renderPreview);
+  $('entry-position-role')?.addEventListener('change', renderEntry);
   $('trade-quantity').addEventListener('input', renderPreview);
   $('trade-curve').addEventListener('change', renderPreview);
   for (const id of ['manual-direction', 'entry-direction']) {

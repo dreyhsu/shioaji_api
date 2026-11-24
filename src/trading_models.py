@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, StrictBool, model_validator
 from place_order import validate_futures_order_types
 
 class OrderIn(BaseModel):
+    position_role: Literal['swing', 'core'] = 'swing'
     contract_code: str = Field(min_length=1, max_length=24)
     action: Literal["Buy", "Sell"]
     quantity: int = Field(ge=1, le=100, strict=True)
@@ -45,6 +46,16 @@ class TradeRiskSettingsIn(BaseModel):
     confirmed: StrictBool = False
 
 
+class PositionActionIn(BaseModel):
+    position_revision: str = Field(min_length=1, max_length=64)
+    confirmed: StrictBool = False
+
+
+class CorePositionActionIn(PositionActionIn):
+    expected_stop_price: float | None = Field(default=None,gt=0,allow_inf_nan=False)
+    supertrend_source_time: str | None = Field(default=None,min_length=1,max_length=64)
+
+
 class ContractSubscriptionIn(BaseModel):
     contract_code: str = Field(min_length=1, max_length=24)
 
@@ -58,6 +69,7 @@ class ExternalPositionIn(BaseModel):
 
 
 class CurveEntryIn(BaseModel):
+    position_role: Literal['swing', 'core'] = 'swing'
     action: Literal["Buy", "Sell"] = "Buy"
     curve_id: int = Field(gt=0, strict=True)
     contract_code: str = Field(min_length=1, max_length=24)

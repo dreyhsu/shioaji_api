@@ -1,5 +1,5 @@
 {
-  "_comment": "Monitor settings: the market time zone and the Telegram alert rules, checked on every 1-minute close. Edits are picked up on the next cycle, no restart needed. cooldown_minutes is global; any rule may set its own. The two trendline_break rules send only once per line.",
+  "_comment": "Monitor settings: the market time zone and the Telegram alert rules. Most rules check each 1-minute close; supertrend_bollinger_pullback checks each monitor poll using valid realtime quotes. Edits are picked up on the next cycle, no restart needed. cooldown_minutes is global; any rule may set its own. The two trendline_break rules send only once per line.",
   "_telegram_enabled_comment": "Master switch for monitor alerts and trade position-open/close fill notifications. false pauses notifications without replaying skipped fills. --no-telegram disables notifications for that service process. Offline Mock never sends fill notifications.",
   "telegram_enabled": true,
   "cooldown_minutes": 10,
@@ -15,6 +15,11 @@
     "enabled": true,
     "distance_percent": 2.0,
     "cooldown_minutes": 10
+  },
+  "supertrend_bollinger_pullback": {
+    "_comment": "Signal-code monitor only: confirmed 1h SuperTrend (ATR 10 / multiplier 3), valid realtime price strictly below the last complete 5m Bollinger SMA20 in uptrend or strictly above it in downtrend. Observation alert only. Both directions share one persistent 30-minute cooldown, measured from alert claim time. Complete indicator history and healthy current tick source required; no historical replay. Reload settings next cycle; restart monitor for new code.",
+    "enabled": true,
+    "cooldown_minutes": 30
   },
   "session_open_supertrend": {
     "_comment": "Signal-code monitor only: confirmed 1h ST (ATR 10 / multiplier 3), opening gap versus the previous session's final complete 1m close. monitor_minutes controls the window from the open (positive integer, default 30); cooldown_minutes controls minimum notification spacing (finite nonnegative minutes, default 5). Both reload on the next cycle. Use complete 1m closes beyond the open in the ST direction. Cancel on ST flip; no historical replay. Code changes require monitor restart.",
