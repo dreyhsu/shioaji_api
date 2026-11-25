@@ -29,6 +29,7 @@ import supertrend_alerts
 from session_open_alerts import SessionOpenAlerts
 from supertrend_near_alerts import SupertrendNearAlerts
 from pullback_alerts import PullbackAlerts
+import indicator_coverage as coverage
 from monitor_notify import MonitorNotifier
 from latency_trace import LatencyRecorder
 import market_health as mh
@@ -84,6 +85,7 @@ class MarketState:
     latest_minute: pd.Series | None
     forming_hour: pd.Series | None
     prev_closed_hour: pd.Series | None
+    indicator_calendar: mh.SessionCalendar | None = None
 
     @property
     def hour_start(self):
@@ -112,13 +114,16 @@ def last_closed_index(bars: pd.DataFrame, now: pd.Timestamp, minutes: int = 60) 
     return len(bars) - 1
 
 
-def build_state(conn, config: MonitorConfig, now: pd.Timestamp) -> MarketState:
+def build_state(conn, config: MonitorConfig, now: pd.Timestamp, *, calendar=None) -> MarketState:
     since = (now - pd.Timedelta(days=INDICATOR_WINDOW_DAYS)).strftime("%Y-%m-%d 00:00:00")
     minute_bars = db.load_minute_bars(conn, config.code, since=since)
     if minute_bars.empty:
         return MarketState(minute_bars, pd.DataFrame(), pd.DataFrame(), -1, None, None, None, None)
 
     hourly = sb.minute_bars_to_hourly(minute_bars)
+    calendar = (None if config.mode == 'mock' else (calendar or mh.SessionCalendar.load(
+        mh.load_settings(config.health_config).calendar_path)).for_code(config.code))
+    hourly = coverage.annotate(hourly, 60, calendar, minute_bars=minute_bars)
     closed_through = last_closed_index(hourly, now)
     snr_bars = sb.minute_bars_to_interval(minute_bars, 15)
     snr_closed_through = last_closed_index(snr_bars, now, minutes=15)
@@ -154,6 +159,7 @@ def build_state(conn, config: MonitorConfig, now: pd.Timestamp) -> MarketState:
         latest_minute=minute_bars.iloc[-1],
         forming_hour=forming,
         prev_closed_hour=prev_closed,
+        indicator_calendar=calendar,
     )
 
 
@@ -271,7 +277,8 @@ def check_alerts(conn, config: MonitorConfig, alerts: ar.AlertConfig, state: "Ma
         gap_zones.collect(state.hourly, market_clock.now()), config.code,
         minute['minute_start'], alerts))
     candidates.extend(supertrend_alerts.alert_candidates(
-        bars, state.hourly, config.code, minute['minute_start'], market_clock.now(), alerts))
+        bars, state.hourly, config.code, minute['minute_start'], market_clock.now(), alerts,
+        calendar=state.indicator_calendar))
     if config.code == config.signal_code and config.mode != 'mock':
         near_alerts = near_alerts if near_alerts is not None else SupertrendNearAlerts()
         candidates.extend(near_alerts.candidates(
@@ -443,7 +450,7 @@ def detect_reversals(
 
 def run_cycle(
     api, contract, conn, config: MonitorConfig, watchers: dict, recorder: BookRecorder,
-    alerts: ar.AlertConfig, *, fresh=None, allow_signals=True, notifier=None, near_alerts=None,
+    alerts: ar.AlertConfig, *, fresh=None, allow_signals=True, notifier=None, near_alerts=None, calendar=None,
 ) -> MarketState:
     now = market_clock.now()
 
@@ -452,7 +459,8 @@ def run_cycle(
     stored = db.upsert_minute_bars(conn, config.code, fresh)
 
     source_revision = db.chart_versions(conn, config.code)[0]
-    state = build_state(conn, config, now)
+    state = (build_state(conn, config, now) if calendar is None
+             else build_state(conn, config, now, calendar=calendar))
     if state.hourly.empty:
         log(f"no bars yet (upserted {stored}); nothing to do")
         return state
@@ -838,13 +846,15 @@ class MonitorRuntime:
             return False, 'tick_health_missing_or_invalid'
         return True, None
 
-    def _check_pullback_alerts(self, calendar, now, ready):
+    def _check_pullback_alerts(self, calendar, now):
         rule = 'supertrend_bollinger_pullback'
-        if (not ready or self.last_state is None or self.config.code != self.config.signal_code
+        if (self.last_state is None or self.config.code != self.config.signal_code
                 or self.config.mode == 'mock' or not self.config.enable_telegram
                 or not self.alerts.telegram_enabled or not self.alerts.enabled(rule)):
             return 0
-        # Read the published canonical snapshot, after bar/tick sync committed.
+        # Run only after this cycle's canonical sync committed. The evaluator
+        # validates its own indicator windows and current tick source; unrelated
+        # historical gaps must not suppress this observation alert.
         quote = self.conn.execute('SELECT * FROM market_latest_quotes WHERE code=? AND mode=?',
                                   (self.config.code, self.config.mode)).fetchone()
         path = Path(self.config.fetcher_db).resolve()
@@ -899,7 +909,7 @@ class MonitorRuntime:
             if self.last_frame is None or (fresh is not self.last_frame and not fresh.equals(self.last_frame)) or (ready and not self.signals_ready):
                 self.last_state = run_cycle(None, None, self.conn, self.config, self.watchers, self.recorder,
                                            self.alerts, fresh=pd.DataFrame(), allow_signals=ready, notifier=self.notifier,
-                                           near_alerts=self.near_alerts)
+                                           near_alerts=self.near_alerts, calendar=calendar)
             self.last_frame = fresh
             if self.config.code == self.config.signal_code and self.config.mode != 'mock':
                 jobs = self.open_alerts.step(
@@ -913,7 +923,7 @@ class MonitorRuntime:
                         self.conn, self.config, self.alerts, candidate, minute, commit=False))
                 for alert_id, candidate in jobs:
                     enqueue_claimed_rule(self.conn, self.config, candidate, alert_id, notifier=self.notifier)
-            self._check_pullback_alerts(calendar, now, ready)
+            self._check_pullback_alerts(calendar, now)
             self.signals_ready = ready
             state = self.last_state
             self.last_fetch = self.monotonic()

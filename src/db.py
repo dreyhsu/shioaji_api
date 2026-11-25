@@ -213,6 +213,14 @@ CREATE TABLE IF NOT EXISTS managed_profit_lock_ticks (
   order_id TEXT PRIMARY KEY, tick_seq INTEGER NOT NULL DEFAULT 0, hit_at TEXT, quote_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS managed_pending_atr (
+  order_id TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS managed_deferred_risk (
+  order_id TEXT PRIMARY KEY, effective_at TEXT NOT NULL,
+  previous_stop REAL, previous_target REAL
+);
+
 CREATE TABLE IF NOT EXISTS external_position_adoptions (
   evidence_key TEXT PRIMARY KEY,
   order_id TEXT NOT NULL UNIQUE,

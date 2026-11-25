@@ -19,13 +19,24 @@ vm.runInContext(source.slice(source.indexOf('  function selectedContract('), sou
   + source.slice(source.indexOf('  function renderPreview('), source.indexOf('  function escapeHtml(')), ctx);
 const info = { connected: true, broker_ready: true, bars_ready: false,
   contract_bars_ready: { TMFL6: false }, manual_order_ready: { TMFL6: true },
+  curve_entry_ready: { TMFL6: true },
   market_quotes: { TMFL6: { price: 20000, fresh: true } } };
 ctx.setMode(info);
 ctx.renderPreview();
-assert.equal(ctx.state.entryReady, false);
+assert.equal(ctx.state.entryReady, true);
 assert.equal(ctx.state.manualReady, true);
 assert.equal(get('trade-submit').disabled, false);
-assert.match(get('trade-preview').innerHTML, /歷史 K 棒待就緒/);
+assert.match(get('trade-preview').innerHTML, /歷史 K 棒回補中，不阻擋送單/);
+ctx.state.atr = null;
+ctx.renderPreview();
+assert.equal(get('trade-submit').disabled, false);
+assert.match(get('trade-preview').textContent, /ATR 待初始化/);
+get('trade-position-role').value = 'core';
+ctx.renderPreview();
+assert.equal(get('trade-submit').disabled, false);
+assert.match(get('trade-preview').textContent, /停損待初始化/);
+get('trade-position-role').value = 'swing';
+ctx.state.atr = 100;
 ctx.setMode({ ...info, manual_order_ready: { TMFL6: false } });
 ctx.renderPreview();
 assert.equal(get('trade-submit').disabled, true);

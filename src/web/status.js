@@ -47,7 +47,9 @@
       const ready = state.market_health.bars_ready;
       setPill($('freshness'), ready
         ? (bars.active_session ? '行情已更新' : '休市 · 最近行情已更新')
-        : `行情未就緒 · ${monitor.state || '無監督紀錄'}`, ready ? 'ok' : 'bad');
+        : monitor.stream_ready
+          ? `歷史 K 棒待修復${bars.blocking_missing_count ? ' ' + num(bars.blocking_missing_count) + ' 分鐘' : ''} · 送單狀態見交易區`
+          : `行情未就緒 · ${monitor.state || '無監督紀錄'}`, ready ? 'ok' : monitor.stream_ready ? 'warn' : 'bad');
     } else if (stale >= STALE_BAD_MIN) {
       setPill($('freshness'), `資料落後 ${num(stale, 0)} 分`, 'bad');
     } else if (stale >= STALE_WARN_MIN) {

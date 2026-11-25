@@ -206,7 +206,11 @@
     const selected = selectedContract();
     const selectedQuote = selected && info.market_quotes ? info.market_quotes[selected.code] : null;
     const contractReady = !info.contract_bars_ready || (selected && info.contract_bars_ready[selected.code]);
-    state.entryReady = info.bars_ready !== false && info.broker_ready !== false && Boolean(contractReady);
+    state.liveTickTrading = Boolean(info.manual_order_ready);
+    state.historyPending = info.bars_ready === false || !contractReady;
+    state.entryReady = info.curve_entry_ready
+      ? Boolean(selected && info.curve_entry_ready[selected.code])
+      : info.bars_ready !== false && info.broker_ready !== false && Boolean(contractReady);
     state.manualReady = info.manual_order_ready
       ? Boolean(selected && info.manual_order_ready[selected.code]) : state.entryReady;
     lastTradeStatusAt = Date.now();
@@ -234,7 +238,7 @@
     if (info.reconciliation_error) connection.textContent = info.reconciliation_error;
     else if (selected && info.manual_order_errors?.[selected.code]) connection.textContent = info.manual_order_errors[selected.code];
     if (info.pending_external_risk) $('auto-exit-state').textContent += ` · ${info.pending_external_risk} 筆接管部位待設定出場（未啟用保護）`;
-    if (info.pending_default_atr) $('auto-exit-state').textContent += ` · ${info.pending_default_atr} 筆等待 1h ATR 計算固定停利；保本及回撤仍依有效 tick 監控`;
+    if (info.pending_default_atr) $('auto-exit-state').textContent += ` · ${info.pending_default_atr} 筆等待 1h ATR 計算固定停損／停利；保本及回撤仍依有效 tick 監控`;
     const appOrders = info.broker_external_orders || [];
     if (appOrders.length) $('auto-exit-state').textContent += ` · App 委託已自動納管：${appOrders.map((item) => `${item.code} ${item.action === 'Buy' ? '買' : '賣'} ${Math.max(0, item.quantity - item.filled_quantity - item.cancel_quantity)} 口（${item.status}）`).join('、')}`;
     state.price = displayPrice == null ? null : Number(displayPrice);
@@ -328,12 +332,14 @@
       const st = state.coreSupertrends?.[contract?.code];
       const direction = currentAction() === 'Buy' ? 1 : -1;
       const valid = st && !st.error && Number(st.direction) === direction;
+      const pending = state.liveTickTrading && (!st || st.error);
       const policy = state.corePolicy || {};
       const ratio = policy.profit_lock_tiers?.[0]?.giveback_ratio ?? 0.5;
       $('trade-preview').textContent = valid
         ? `底單：${contract.code} 已收定 1h SuperTrend ${number(coreStopPrice(st,currentAction(),contract.tick))}（${st.source_time}）；每小時只收緊。最高浮盈達 ${number(policy.profit_lock_trigger_points ?? 1000)} 點後保留 ${number((1-ratio)*100)}%，無固定停利。`
+        : pending ? '底單可送單；1h SuperTrend 停損待初始化，目前無此停損保護；回撤保護使用有效 tick，無固定停利。'
         : `底單尚不可建立：${st?.error || '月份合約 1h SuperTrend 未就緒或方向不符'}`;
-      $('trade-submit').disabled = !valid || !state.connected || !state.manualReady || busy;
+      $('trade-submit').disabled = (!valid && !pending) || !state.connected || !state.manualReady || busy;
       return;
     }
     const priceType = $('trade-price-type').value;
@@ -344,9 +350,14 @@
     const contract = selectedContract();
     if (priceType !== 'LMT') $('trade-price').disabled = true;
     else $('trade-price').disabled = false;
-    if (!contract || !entry || !atr || !Number.isFinite(entry) || !Number.isFinite(atr)) {
+    if (!contract || !entry || !Number.isFinite(entry)) {
       preview.textContent = '需要有效商品、價格與 1 小時 ATR 才能計算出場價';
       $('trade-submit').disabled = true;
+      return;
+    }
+    if (!(atr > 0) || !Number.isFinite(atr)) {
+      preview.textContent = '1h ATR 待初始化，目前無 ATR 固定停損／停利；保本及回撤保護使用有效 tick，資料可用後補入固定價。';
+      $('trade-submit').disabled = !state.liveTickTrading || !state.connected || !state.manualReady || busy;
       return;
     }
     const direction = action === 'Buy' ? 1 : -1;
@@ -356,7 +367,7 @@
     preview.innerHTML = `基準 ${priceType === 'LMT' ? '委託價' : '最新成交價'} ${number(entry)} · ATR(1h) ${number(atr, 1)}<br>`
       + `停損 <b>${number(stop)}</b> · `
       + (curve ? `移動停利：${escapeHtml($('trade-curve').selectedOptions[0]?.textContent || '已選曲線')}` : `停利 <b>${number(target)}</b>`);
-    if (state.manualReady && !state.entryReady) preview.innerHTML += '<br>歷史 K 棒待就緒，手動送單與出場保護使用有效 tick；曲線自動進場等待歷史就緒。';
+    if (state.manualReady && state.historyPending) preview.innerHTML += '<br>歷史 K 棒回補中，不阻擋送單；曲線進場仍須相鄰完整收定 1 分 K 訊號。';
     $('trade-submit').disabled = !state.connected || !state.manualReady || !contract || busy;
   }
 
@@ -840,16 +851,18 @@
     $('entry-state').textContent = entry
       ? `${entry.contract_code} · [${entry.timeframe || '1h'}] ${entry.kind === 'line' ? '直線' : '曲線'} #${entry.curve_id} · ${entry.quantity} 口 · ${side}：${labels[entry.state] || entry.state}${entry.error ? ' · ' + entry.error : ''}`
       : entryEnabled ? '尚未啟用畫線進場' : '自動進場：停用，請檢查 config/trading.json';
-    if (entry?.state === 'armed' && !state.entryReady) $('entry-state').textContent += ' · 行情／券商未就緒，恢復後等待新訊號';
+    if (entry?.state === 'armed' && !state.entryReady) $('entry-state').textContent += ' · 即時行情／券商未就緒，恢復後等待新訊號';
+    else if (entry?.state === 'armed' && state.historyPending) $('entry-state').textContent += ' · 歷史回補中，仍檢查相鄰完整收定 1 分 K 訊號';
     const quantity = Number($('entry-quantity').value);
     const validCurve = state.curves.some((curve) => String(curve.id) === $('entry-curve').value);
     $('entry-arm').textContent = '啟用一次突破' + (entryAction() === 'Sell' ? '做空' : '做多');
     const coreEntry=$('entry-position-role')?.value==='core';
     const st=state.coreSupertrends?.[selectedContract()?.code];
-    const coreReady=st && !st.error && Number(st.direction)===(entryAction()==='Buy' ? 1 : -1);
+    const coreReady=(st && !st.error && Number(st.direction)===(entryAction()==='Buy' ? 1 : -1))
+      || (state.liveTickTrading && (!st || st.error));
     $('entry-arm').disabled = entryBusy || !state.connected || !entryEnabled || !selectedContract() || (coreEntry && !coreReady)
       || !validCurve || !Number.isInteger(quantity) || quantity < 1 || quantity > 100
-      || ($('entry-position-role')?.value !== 'core' && !(Number(state.atr) > 0)) || ['armed', 'submitting'].includes(entry?.state);
+      || (!state.liveTickTrading && $('entry-position-role')?.value !== 'core' && !(Number(state.atr) > 0)) || ['armed', 'submitting'].includes(entry?.state);
     $('entry-cancel').disabled = entryBusy || entry?.state !== 'armed';
   }
 
@@ -869,8 +882,8 @@
       const side = action === 'Sell' ? '向下突破做空（賣出）' : '向上突破做多（買進）';
       const curve = state.curves.find((item) => Number(item.id) === curveId);
       const profile=$('entry-position-role')?.value==='core'
-        ? `底單：月份合約已收定 1h SuperTrend 停損，每小時只收緊；無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例保護。`
-        : '波段單：依成交均價設定停損 0.5 倍、停利 2 倍進場 1h ATR。';
+        ? `底單：月份合約已收定 1h SuperTrend 停損，每小時只收緊；指標缺少時先送單，停損待初始化，期間無此停損保護。無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例保護。`
+        : '波段單：依成交均價設定停損 0.5 倍、停利 2 倍進場 1h ATR；ATR 缺少時先送單，固定價待初始化，期間保本及回撤仍使用有效 tick。';
       if (!await confirmOperation(`環境：${mode}\n合約：${contract.code}\n線條：${curve ? curveLabel(curve) : '#' + curveId}\n訊號：相鄰已收盤 1 分 K 穿越\n方向：${side}\n口數：${quantity}\n委託：市價 MKT / IOC\n僅觸發一次。\n${profile}\n確認啟用？`)) return;
     }
     entryBusy = true;
@@ -942,7 +955,9 @@
     const stop = role === 'core' ? coreStopPrice(state.coreSupertrends?.[contract.code],action,contract.tick) : entry && atr ? entry - (action === 'Buy' ? 1 : -1) * 0.5 * atr : null;
     const target = role === 'core' ? null : entry && atr ? entry + (action === 'Buy' ? 1 : -1) * 2 * atr : null;
     const summary = `環境：${simulation ? '模擬' : '正式'}\n商品：${contract.delivery_month} ${contract.name}\n方向：${side} · ${quantity} 口\n委託：${priceType} / ${orderType}${priceType === 'LMT' ? ' / ' + number(price) : ''}\n停損：${number(stop)}\n停利：${curveId ? `${curveLabel(state.curves.find((curve) => Number(curve.id) === curveId) || { id: curveId })}，1m K 收盤穿越觸發` : number(target)}\n\n確認送單？`;
-    if (!await confirmOperation(summary + (role === 'core' ? `\n底單：月份合約 1h SuperTrend 每小時只收緊；無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例回撤保護。` : '\n波段單'))) return;
+    const pendingRisk = role === 'core' ? stop == null : !(atr > 0);
+    if (!await confirmOperation(summary + (role === 'core' ? `\n底單：月份合約 1h SuperTrend 每小時只收緊；無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例回撤保護。` : '\n波段單')
+      + (pendingRisk ? '\n歷史指標待初始化，目前無對應固定停損／停利；有效 tick 的保本／回撤仍監控，資料可用後補入。' : ''))) return;
     busy = true;
     $('trade-submit').disabled = true;
     message('委託送出中…');

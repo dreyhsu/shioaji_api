@@ -831,7 +831,7 @@ def overview(path, code, mode, status=None):
     if status.get('connected') is False:issue('snapshot',status.get('error') or '交易服務未就緒或快照已過期',['manual_entry','curve_entry','protection'])
     if status.get('scheduled_open') is False:issue('schedule','目前在交易排程之外',['manual_entry','curve_entry','protection'])
     if status.get('broker_ready') is False:issue('broker',status.get('reconciliation_error') or '券商委託與部位核對尚未完成',['manual_entry','curve_entry','protection'])
-    if status.get('bars_ready') is False:issue('history','收定 K 棒尚未就緒；曲線進場等待歷史資料',['curve_entry'])
+    if status.get('bars_ready') is False:issue('history','歷史 K 棒待修復；不單獨阻擋送單，曲線仍須有效收定訊號',[])
     for contract,error in (status.get('manual_order_errors') or {}).items():
         if error:issue('market:'+contract,f'{contract}：{error}',['manual_entry'])
     with db.read_session(path) as conn:
@@ -846,7 +846,7 @@ def overview(path, code, mode, status=None):
         last_verified_at=status.get('last_inspection_at'),
         blockers=blockers,blocker_count=records['total'],service_issues=issues,
         pending_unknown_commands=count,status={k:status.get(k) for k in ('connected','broker_ready','bars_ready','scheduled_open',
-            'manual_order_ready','manual_order_errors','protection','reconciliation_error','error','inspection_error')},
+            'manual_order_ready','manual_order_errors','curve_entry_ready','protection','reconciliation_error','error','inspection_error')},
         observation=None if batch is None else {k:batch[k] for k in ('id','observed_at','instance','generation')},
         account='未核對' if batch is None else '帳戶 …'+batch['account_key'][-8:],
         coverage='尚未取得券商核對資料' if batch is None else batch['document']['coverage'])

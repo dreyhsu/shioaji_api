@@ -204,7 +204,7 @@ def test_signal_history_pending_does_not_block_manual_entry_with_valid_tick(rig)
     r.runtime.step()
     assert len(r.broker.trades) == 1
     assert r.client.get('/api/commands/order-1').json()['state'] == 'succeeded'
-    assert not r.service._entry_data_ready({})  # automatic curve entries still require healthy bars
+    assert r.service._entry_data_ready({})  # historical readiness is informational
 
 
 def test_pending_incomplete_minute_does_not_disable_manual_order(rig):
@@ -757,7 +757,7 @@ def test_old_closed_bars_do_not_block_manual_order_with_fresh_tick(rig):
     r.runtime.step()
     assert r.client.get('/api/commands/old-bars').json()['state'] == 'succeeded'
     assert len(r.broker.trades) == 1
-    assert not r.service._entry_data_ready({})
+    assert r.service._entry_data_ready({})
     status = r.service.snapshot()['status']
     assert status['manual_order_ready']['TMF209912']
     assert not status['contract_bars_ready']['TMF209912']

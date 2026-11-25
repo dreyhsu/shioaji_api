@@ -36,7 +36,9 @@ def confirmed_supertrend(bars: pd.DataFrame, cutoff, minutes: int = 60) -> pd.Da
     """Calculate only complete closed session bars, restarting after data gaps.
 
     Keep incomplete rows as NaN events so consumers cannot carry a stale regime
-    through them. Normal session breaks retain Wilder's running history.
+    through them. Validated coverage may include confirmed no-trade minutes;
+    the OHLC and actual minute counts remain unchanged. Normal session breaks
+    retain Wilder's running history.
     """
     closed = bars.loc[
         bars['timestamp'] + pd.Timedelta(minutes=minutes) <= pd.Timestamp(cutoff)
@@ -46,7 +48,7 @@ def confirmed_supertrend(bars: pd.DataFrame, cutoff, minutes: int = 60) -> pd.Da
     closed['available_at'] = closed['timestamp'] + pd.Timedelta(minutes=minutes)
     if closed.empty:
         return closed
-    complete = closed['minutes'].eq(minutes)
+    complete = closed.get('coverage_minutes', closed['minutes']).eq(minutes) & closed['minutes'].gt(0)
     missing = (closed['session_id'].eq(closed['session_id'].shift())
                & closed['timestamp'].diff().ne(pd.Timedelta(minutes=minutes)))
     groups = ((~complete) | missing).cumsum()

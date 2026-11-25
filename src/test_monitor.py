@@ -303,7 +303,8 @@ def test_switching_box_interval_preserves_hourly_risk_atr(conn, config):
     now = bars.minute_start.iloc[-1] + pd.Timedelta(minutes=1)
     state = monitor.build_state(conn, config, now)
     hourly = sb.minute_bars_to_hourly(bars)
-    pd.testing.assert_frame_equal(state.hourly, hourly)
+    # Coverage metadata must leave every actual OHLCV/count input unchanged.
+    pd.testing.assert_frame_equal(state.hourly[hourly.columns], hourly)
     assert state.hourly_atr == pytest.approx(
         snr.pine_atr(hourly, config.atr_length).iloc[state.closed_through])
     fifteen = sb.minute_bars_to_interval(bars, 15)

@@ -75,15 +75,15 @@ def stop_target_prices(action: str, entry_price: float, atr: float) -> tuple[flo
     return entry_price - direction * 0.5 * atr, entry_price + direction * 2 * atr
 
 
-def crossed_exit(action: str, price: float, stop: float, target: float | None) -> str | None:
+def crossed_exit(action: str, price: float, stop: float | None, target: float | None) -> str | None:
     """Return the first applicable fixed exit reason for the latest quote."""
     if action == "Buy":
-        if price <= stop:
+        if stop is not None and price <= stop:
             return "stop"
         if target is not None and price >= target:
             return "target"
     else:
-        if price >= stop:
+        if stop is not None and price >= stop:
             return "stop"
         if target is not None and price <= target:
             return "target"
@@ -1034,7 +1034,7 @@ class TradingService:
                     # Default protection starts from the first confirmed fill,
                     # so a resting order cannot consume pre-fill tick extremes.
                     updates['profit_lock_started_at'] = now
-                if not int(current.get("levels_customized", 0)):
+                if not int(current.get("levels_customized", 0)) and current['atr'] > 0:
                     stop, target = stop_target_prices(current["action"], avg, current["atr"])
                     tick = float(current.get("contract_tick") or 1)
                     updates.update(stop_price=align_tick(stop, tick), target_price=None if current.get("curve_id") else align_tick(target, tick))
@@ -1495,6 +1495,7 @@ class TradingService:
             self.curve_entry.fail_pending(error)
         if before_protection is not None:
             before_protection()
+        self._initialize_pending_atr()
         self.positions.protect()
         for row in active_rows:
             # A fill/status sync above may have changed the managed row (including
@@ -1704,6 +1705,55 @@ class TradingService:
         if self._health_enabled and not self._curve_data_ready():
             raise ValueError("行情回補尚未完成，暫停新倉")
 
+    def _entry_atr(self):
+        try:
+            return self._risk_context(self.code)[0]
+        except RuntimeError:
+            if not getattr(self, 'allow_pending_indicators', False):
+                raise
+            return 0.0
+
+    def _initialize_pending_atr(self):
+        # Only new orders explicitly saved as pending are eligible. User risk
+        # saves remove the marker; automatic tick locks must survive initialization.
+        with db.read_session(self.db_path) as conn:
+            rows = conn.execute('SELECT o.* FROM managed_orders o JOIN managed_pending_atr p ON p.order_id=o.id '
+                'WHERE o.code=? AND o.simulation=? AND o.active=1 AND o.avg_fill_price>0',
+                (self.code, int(self.simulation))).fetchall()
+            revision = conn.execute('SELECT revision FROM market_data_versions WHERE code=?', (self.code,)).fetchone() if rows else None
+        if not rows:
+            return
+        token = (revision[0] if revision else 0, pd.Timestamp(self._now()).floor('min'))
+        cached = getattr(self, '_pending_atr_cache', None)
+        if cached is None or cached[0] != token:
+            self._pending_atr_cache = (token, self._entry_atr())
+        atr = self._pending_atr_cache[1]
+        if atr <= 0:
+            return
+        now = mh.iso(self._now())
+        with db.session(self.db_path) as conn:
+            for saved in rows:
+                row = dict(saved)
+                strategy = self.positions.lookup(row['id'])
+                if strategy and not strategy.get('_core_position'):
+                    row = strategy
+                stop, target = stop_target_prices(row['action'], row['avg_fill_price'], atr)
+                for floor in (row['stop_price'], row['breakeven_price'], row['profit_lock_price']):
+                    if floor is not None:
+                        stop = max(stop, floor) if row['action'] == 'Buy' else min(stop, floor)
+                conn.execute('INSERT OR REPLACE INTO managed_deferred_risk VALUES (?,?,?,?)',
+                             (row['id'], now, row['stop_price'], row['target_price']))
+                conn.execute('UPDATE managed_orders SET atr=?,stop_price=?,target_price=?,risk_revision=risk_revision+1,updated_at=? '
+                    'WHERE id=? AND EXISTS(SELECT 1 FROM managed_pending_atr WHERE order_id=?)',
+                    (atr, align_tick(stop, row['contract_tick']), None if row['curve_id'] else align_tick(target, row['contract_tick']), now, row['id'], row['id']))
+                if strategy and not strategy.get('_core_position'):
+                    from position_manager import save_core
+                    save_core(conn, {**strategy, 'atr': atr, 'stop_price': align_tick(stop, row['contract_tick']),
+                        'target_price': None if row['curve_id'] else align_tick(target, row['contract_tick']),
+                        'risk_revision': strategy['risk_revision'] + 1, 'updated_at': now})
+                conn.execute('DELETE FROM managed_pending_atr WHERE order_id=?', (row['id'],))
+            conn.commit()
+
     @risk_locked
     def place_order(self, request: dict) -> dict:
         role = request.get('position_role', 'swing')
@@ -1733,7 +1783,7 @@ class TradingService:
         contracts = {item["code"]: item for item in self.contracts()}
         if contract_code not in contracts:
             raise ValueError("請選擇有效的微型臺指期貨月份合約")
-        atr = 0. if role == 'core' else self._risk_context(self.code)[0]
+        atr = 0. if role == 'core' else self._entry_atr()
         curve_id = request.get("curve_id")
         if curve_id is not None:
             with db.session(self.db_path) as conn:
@@ -1760,12 +1810,13 @@ class TradingService:
         if price_type == "LMT" and price <= 0:
             raise ValueError("依最小跳動單位調整後限價必須大於 0")
         self._validate_order_market(canonical_code)
-        core_stop, core_st = self.positions.initial_stop(canonical_code, action) if role == 'core' else (None, None)
+        core_stop, core_st = self.positions.initial_stop(canonical_code, action,
+            allow_pending=getattr(self, 'allow_pending_indicators', False)) if role == 'core' else (None, None)
         if role == 'core' and curve_id is not None:
             raise ValueError('底單使用 SuperTrend 與回撤保本，不接受停利曲線')
         preview_price = price if price_type == "LMT" else None
         stop, target = ((core_stop,None) if role=='core' else
-                        stop_target_prices(action, preview_price, atr) if preview_price else (None, None))
+                        stop_target_prices(action, preview_price, atr) if preview_price and atr > 0 else (None, None))
         stop = None if stop is None else align_tick(stop, tick)
         target = None if target is None or curve_id is not None else align_tick(target, tick)
         row_id = str(uuid.uuid4())
@@ -1788,6 +1839,8 @@ class TradingService:
             )
             if getattr(self, 'latency', None) is not None:
                 link_order(conn, row_id)
+            if role == 'swing' and atr == 0:
+                conn.execute('INSERT INTO managed_pending_atr VALUES (?)', (row_id,))
             conn.commit()
         if role == 'core':
             with db.session(self.db_path) as conn:
@@ -1982,6 +2035,8 @@ class TradingService:
 
     def _risk_settings_saved(self, conn, row_id, now):
         """Independent tick exits reset their rule baseline in this transaction."""
+        conn.execute('DELETE FROM managed_pending_atr WHERE order_id=?', (row_id,))
+        conn.execute('DELETE FROM managed_deferred_risk WHERE order_id=?', (row_id,))
 
     @risk_locked
     def update_levels(self, row_id: str, stop: float, target: float | None) -> dict:

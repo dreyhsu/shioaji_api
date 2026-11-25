@@ -7,6 +7,7 @@ import pandas as pd
 
 from alert_rules import Candidate
 from supertrend import confirmed_supertrend
+import indicator_coverage as coverage
 
 RULE = 'supertrend_bollinger_pullback'
 MINUTE = pd.Timedelta(minutes=1)
@@ -71,19 +72,26 @@ class PullbackAlerts:
             if starts:
                 expected = pd.DatetimeIndex([s + i * MINUTE for s in starts for i in range(5)])
                 values = bars.loc[bars['minute_start'].isin(expected)].sort_values('minute_start')
-                if (pd.DatetimeIndex(values.minute_start).equals(expected)
+                if (values.minute_start.is_unique
+                        and set(expected) - set(values.minute_start) <= calendar.empty_minutes
                         and all(math.isfinite(float(v)) and float(v) > 0
                                 for v in values[['open', 'high', 'low', 'close']].to_numpy().ravel())):
-                    self._middle = float(values.close.iloc[4::5].mean())
-                    self._middle_at = starts[-1] + 5 * MINUTE
+                    closes = [values.loc[(values.minute_start >= s)
+                              & (values.minute_start < s + 5 * MINUTE), 'close'] for s in starts]
+                    # Confirmed no-trade minutes have no OHLC. Use each bucket's
+                    # last actual trade; an entirely empty bucket has no close.
+                    if all(not close.empty for close in closes):
+                        self._middle = float(pd.Series([close.iloc[-1] for close in closes]).mean())
+                        self._middle_at = starts[-1] + 5 * MINUTE
         if self._middle is None:
             return []
 
         closed = hourly.loc[hourly.timestamp + pd.Timedelta(hours=1) <= now]
         if closed.empty:
             return []
+        closed = coverage.annotate(closed, 60, calendar, minute_bars=bars)
         key = pd.util.hash_pandas_object(
-            closed[['timestamp', 'session_id', 'high', 'low', 'close', 'minutes']],
+            closed[coverage.fields(closed, ['timestamp', 'session_id', 'high', 'low', 'close', 'minutes'])],
             index=True).to_numpy().tobytes()
         if key != self._hour_key:
             self._hours = confirmed_supertrend(closed, now)

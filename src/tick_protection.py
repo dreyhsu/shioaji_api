@@ -93,6 +93,7 @@ def apply_contract(service, row, limit):
         state = conn.execute('SELECT * FROM managed_profit_lock_ticks WHERE order_id=?', (row['id'],)).fetchone()
         rules = conn.execute('SELECT saved_at FROM managed_tick_risk_rules WHERE order_id=?', (row['id'],)).fetchone()
         hit = conn.execute('SELECT reason,hit_at FROM managed_tick_exit_hits WHERE order_id=?', (row['id'],)).fetchone()
+        deferred = conn.execute('SELECT * FROM managed_deferred_risk WHERE order_id=?', (row['id'],)).fetchone()
     since = pd.Timestamp(rules['saved_at'] if rules else row.get('created_at') or now)
     lock_since = pd.Timestamp(row.get('profit_lock_started_at') or now)
     if row.get('profit_lock_enabled'):
@@ -123,9 +124,14 @@ def apply_contract(service, row, limit):
             stop = next((value for at,value in levels if at<=pd.Timestamp(stamp)),row.get('previous_stop_price',stop))
             lock = updated.get('profit_lock_price')
             if lock is not None:
-                stop = max(stop,lock) if row['action']=='Buy' else min(stop,lock)
-        reason = crossed_exit(row['action'], price, stop,
-                              None if row.get('curve_id') else row.get('target_price'))
+                stop = lock if stop is None else max(stop,lock) if row['action']=='Buy' else min(stop,lock)
+        target = None if row.get('curve_id') else row.get('target_price')
+        if deferred and pd.Timestamp(stamp) < pd.Timestamp(deferred['effective_at']):
+            stop, target = deferred['previous_stop'], deferred['previous_target']
+            for floor in (updated.get('breakeven_price'), updated.get('profit_lock_price')):
+                if floor is not None:
+                    stop = floor if stop is None else max(stop, floor) if row['action']=='Buy' else min(stop, floor)
+        reason = crossed_exit(row['action'], price, stop, target)
         if reason:
             new_hit = reason, stamp
             if row.get('profit_lock_enabled') and updated.get('profit_lock_price') is not None and crossed_exit(

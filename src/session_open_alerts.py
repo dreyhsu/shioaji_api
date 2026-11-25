@@ -15,6 +15,7 @@ import pandas as pd
 from alert_rules import Candidate, DEFAULTS
 import db
 from supertrend import confirmed_supertrend
+import indicator_coverage as coverage
 
 RULE = 'session_open_supertrend'
 VERSION = 2
@@ -94,7 +95,7 @@ class SessionOpenAlerts:
         if hourly.empty:
             return pd.DataFrame(columns=['available_at', 'supertrend', 'supertrend_direction'])
         closed = hourly.loc[pd.to_datetime(hourly['timestamp']) + pd.Timedelta(hours=1) <= now]
-        key = _digest(closed[['timestamp', 'session_id', 'high', 'low', 'close', 'minutes']])
+        key = _digest(closed[coverage.fields(closed, ['timestamp', 'session_id', 'high', 'low', 'close', 'minutes'])])
         if key != self._hour_key:
             self._hours = confirmed_supertrend(closed, now).sort_values('available_at')
             self._hour_key = key

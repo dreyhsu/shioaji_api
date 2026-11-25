@@ -47,6 +47,7 @@ import session_bars as sb
 import snr_core as snr
 import gap_zones
 from supertrend import confirmed_supertrend
+import indicator_coverage as coverage
 from supertrend_ai import confirmed_supertrend_ai, DEFAULTS as SUPERTREND_AI_DEFAULTS
 import trendline as tl
 import trading
@@ -500,11 +501,13 @@ def _supertrend_payload(data, timeframe):
     if closed.empty:
         return payload
     cache = data['supertrend_cache']
-    if cache.get('closed_count') == len(closed):
+    key = pd.util.hash_pandas_object(closed[coverage.fields(
+        closed, ['timestamp', 'session_id', 'high', 'low', 'close', 'minutes'])], index=False).values.tobytes()
+    if cache.get('key') == key:
         closed = cache['closed']
     else:
         closed = confirmed_supertrend(closed, cutoff)
-        cache.update(closed_count=len(closed), closed=closed)
+        cache.update(key=key, closed=closed)
     display = pd.DataFrame({'display_time': visible['timestamp'].to_numpy()})
     display['known_at'] = (display['display_time']
                           + pd.Timedelta(minutes=TIMEFRAME_MINUTES[timeframe])).clip(upper=cutoff)
@@ -536,7 +539,7 @@ def _supertrend_ai_payload(data, timeframe):
     closed = bars.loc[bars['timestamp'] + pd.Timedelta(minutes=15) <= cutoff]
     # Independent of the display-window cache: intermediate minute updates do
     # not re-run clustering, while closed-bar corrections invalidate the hash.
-    fields = ['timestamp', 'session_id', 'high', 'low', 'close', 'minutes']
+    fields = coverage.fields(closed, ['timestamp', 'session_id', 'high', 'low', 'close', 'minutes'])
     key = hashlib.sha256(pd.util.hash_pandas_object(closed[fields], index=False).values.tobytes()).digest()
     with _AI_CACHE_LOCK:
         calculated = _AI_CACHE.get(key)
@@ -599,6 +602,12 @@ def _load(code: str, days: int, *, need_minutes=False):
                 and derived['minute_count'] == summary[0] and derived['first_minute'] == summary[1]
                 and derived['last_minute'] == summary[2] and len(hourly) == derived['hourly_count'])
         minute_bars = None if fast and not need_minutes else db.load_minute_bars(conn, code)
+        calendar = (None if _mock_runtime() is not None else mh.SessionCalendar.load(
+            mh.load_settings(CONFIG.get('health_config', mh.DEFAULT_CONFIG)).calendar_path).for_code(code))
+        if not fast and not minute_bars.empty:
+            hourly = sb.minute_bars_to_hourly(minute_bars)
+        if not hourly.empty:
+            hourly = coverage.annotate(hourly, 60, calendar, minute_bars=minute_bars, conn=conn, code=code)
         reversals = db.load_reversals(conn, code, limit=300)
         boxes_db = db.load_boxes(conn, code)
         visits = db.load_visits(conn, code, limit=30)
@@ -608,8 +617,6 @@ def _load(code: str, days: int, *, need_minutes=False):
 
     if not summary[0]:
         return None
-    if not fast:
-        hourly = sb.minute_bars_to_hourly(minute_bars)
     cutoff = hourly["hour_start"].max() - pd.Timedelta(days=days)
     visible = hourly[hourly["hour_start"] >= cutoff].reset_index(drop=True)
 
@@ -626,6 +633,7 @@ def _load(code: str, days: int, *, need_minutes=False):
         "last_minute": dict(last),
         "hourly": hourly,
         "supertrend_cache": {},
+        "indicator_calendar": calendar,
         "visible": visible,
         "boxes": boxes_db,
         "reversals": reversals,
@@ -688,6 +696,8 @@ def api_chart(
         raise HTTPException(status_code=404, detail=f"no minute bars stored for {code}")
     if timeframe != "1h":
         bars = sb.minute_bars_to_interval(_minutes(data), TIMEFRAME_MINUTES[timeframe])
+        bars = coverage.annotate(bars, TIMEFRAME_MINUTES[timeframe], data.get('indicator_calendar'),
+                                 minute_bars=_minutes(data))
         # Share the hourly view's cutoff so the same historical boxes remain visible.
         visible = bars[bars["timestamp"] >= data["visible"]["timestamp"].iloc[0]].reset_index(drop=True)
         data = {**data, "chart_bars": bars, "visible": visible}

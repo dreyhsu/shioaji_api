@@ -17,6 +17,7 @@ import market_health as mh
 import session_bars as sb
 from profit_lock import ProfitLockPolicy
 from supertrend import confirmed_supertrend
+import indicator_coverage as coverage
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS core_positions (
@@ -188,7 +189,8 @@ class PositionManager:
             revision = conn.execute('SELECT revision FROM market_data_versions WHERE code=?', (code,)).fetchone()
             # Re-read on minute revisions to detect corrections. Calculation is
             # cached against the CLOSED hourly OHLC/count digest below.
-            token = (revision[0] if revision else None, now.floor('min'))
+            calendar = self.s._calendar.for_code(code)
+            token = (revision[0] if revision else None, now.floor('min'), frozenset(calendar.empty_minutes))
             old = self._st_cache.get(code)
             if old and old[0] == token:
                 return old[2]
@@ -206,15 +208,18 @@ class PositionManager:
                 and hours.iloc[0].timestamp==sb.hour_start_of(pd.Timestamp(summary[1]))
                 and hours.iloc[-1].timestamp==sb.hour_start_of(pd.Timestamp(summary[2])))
             minutes=None if fast else db.load_minute_bars(conn, code)
+            if not fast and not minutes.empty:
+                hours = sb.minute_bars_to_hourly(minutes)
+            if not hours.empty:
+                hours = coverage.annotate(hours, 60, calendar, minute_bars=minutes, conn=conn, code=code)
         def unavailable(message):
             self._st_failures[code]=(token,message)
             raise ValueError(message)
         if not fast:
             if minutes.empty:
                 unavailable('月份合約完整 1h SuperTrend 尚未就緒')
-            hours = sb.minute_bars_to_hourly(minutes)
         hours = hours[hours.timestamp + pd.Timedelta(hours=1) <= now].copy()
-        if hours.empty or int(hours.iloc[-1]['minutes']) != 60:
+        if hours.empty or int(hours.iloc[-1]['coverage_minutes']) != 60:
             unavailable('月份合約最新收定 1h 不完整，SuperTrend 更新暫停')
         # A missing latest hour cannot silently carry an earlier trend forward.
         anchor = sb.hour_start_of(now)
@@ -222,7 +227,7 @@ class PositionManager:
         if expected is not None and sb.session_fields(expected) is not None and hours.iloc[-1].timestamp < expected:
             unavailable('月份合約最新收定 1h 缺少，SuperTrend 更新暫停')
         digest = hashlib.sha256(pd.util.hash_pandas_object(
-            hours[['timestamp','open','high','low','close','minutes']], index=False).values.tobytes()).hexdigest()
+            hours[coverage.fields(hours, ['timestamp','open','high','low','close','minutes'])], index=False).values.tobytes()).hexdigest()
         if old and old[1] == digest:
             result = old[2]
         else:
@@ -236,9 +241,14 @@ class PositionManager:
         self._st_failures.pop(code,None)
         return result
 
-    def initial_stop(self, contract_code, action):
+    def initial_stop(self, contract_code, action, *, allow_pending=False):
         from trading import align_tick
-        result = self.supertrend(contract_code)
+        try:
+            result = self.supertrend(contract_code)
+        except ValueError:
+            if not allow_pending:
+                raise
+            return None, None
         direction = 1 if action == 'Buy' else -1
         if result['direction'] != direction:
             raise ValueError('底單方向須與月份合約已收定 1h SuperTrend 一致')
@@ -336,7 +346,8 @@ class PositionManager:
             triggered_at=None, trigger_reason=None, error=None, auto_exit=1, levels_customized=1,
             quantity=remaining(source) if conversion else source['quantity'], filled_quantity=remaining(source),
             source_filled_seen=int(origin_row.get('filled_quantity') or 0),
-            allocation_version=0, supertrend=st, supertrend_error=None,
+            allocation_version=0, supertrend=st,
+            supertrend_error=None if st else '月份合約 1h SuperTrend 待初始化；回撤保護仍使用有效 tick',
             stop_effective_at=now, previous_stop_price=stop, created_at=now, updated_at=now,
             risk_revision=int(source.get('risk_revision') or 0)+1, active=1, _core_position=True,_strategy_position=True)
         if conversion:
@@ -355,7 +366,8 @@ class PositionManager:
                     (row['id'], *self._scope(), origin, json.dumps({k:v for k,v in row.items() if not k.startswith('_')}, ensure_ascii=False)))
             if remaining(source) and not existing:
                 conn.execute('INSERT INTO core_allocations VALUES (?,?,?)', (row['id'], source['id'], remaining(source)))
-            conn.execute('INSERT INTO core_stop_levels VALUES (?,?,?)',(row['id'],now,row['stop_price']))
+            if row['stop_price'] is not None:
+                conn.execute('INSERT INTO core_stop_levels VALUES (?,?,?)',(row['id'],now,row['stop_price']))
             conn.execute('INSERT OR REPLACE INTO managed_tick_risk_rules VALUES (?,?)',(row['id'],now))
             conn.execute('DELETE FROM managed_tick_exit_hits WHERE order_id=?',(row['id'],))
             conn.execute('DELETE FROM managed_profit_lock_ticks WHERE order_id=?',(row['id'],))
@@ -644,7 +656,8 @@ class PositionManager:
                     if source.get('avg_fill_price') and source['avg_fill_price']>0:
                         core['avg_fill_price']=source['avg_fill_price']
                     core['profit_lock_started_at']=core.get('profit_lock_started_at') or mh.iso(s._now())
-                    if not core.get('_core_position') and not core.get('levels_customized') and core.get('avg_fill_price'):
+                    if (not core.get('_core_position') and not core.get('levels_customized')
+                            and core.get('avg_fill_price') and core.get('atr')):
                         from trading import stop_target_prices,align_tick
                         stop,target=stop_target_prices(core['action'],core['avg_fill_price'],core['atr'])
                         tick=float(core.get('contract_tick') or 1)
@@ -839,7 +852,12 @@ class PositionManager:
                     st = self.supertrend(row['contract_code'])
                     direction = 1 if row['action']=='Buy' else -1
                     candidate = align_tick(st['value'],float(row.get('contract_tick') or 1),direction)
-                    stop = max(row['stop_price'],candidate) if direction>0 else min(row['stop_price'],candidate)
+                    # A core opened before history was available has no ST stop
+                    # yet. The confirmed trend may already have reversed; its
+                    # opposite-side line must not become this position's stop.
+                    if row.get('supertrend') is None and st['direction'] != direction:
+                        raise ValueError('底單等待與持倉方向一致的已收定 1h SuperTrend 初始化')
+                    stop = candidate if row['stop_price'] is None else max(row['stop_price'],candidate) if direction>0 else min(row['stop_price'],candidate)
                     row.update(supertrend=st,supertrend_error=None)
                     if stop != row['stop_price']:
                         row.update(previous_stop_price=row['stop_price'],stop_price=stop,
@@ -851,8 +869,6 @@ class PositionManager:
                     if row.get('stop_effective_at') and row['stop_price'] != old_stop:
                         conn.execute('INSERT OR IGNORE INTO core_stop_levels VALUES (?,?,?)',
                                      (row['id'],row['stop_effective_at'],row['stop_price']))
-            if row.get('stop_price') is None:
-                continue
             quote = s._fresh_risk_quote(row)
             if quote is None:
                 continue
@@ -888,7 +904,7 @@ class PositionManager:
         direction=1 if row['action']=='Buy' else -1
         if not math.isfinite(stop) or stop<=0 or not math.isclose(stop,align_tick(stop,tick),abs_tol=tick*1e-7,rel_tol=0):
             raise ValueError('停損須為有效且符合合約跳動單位的價格')
-        if direction*(stop-row['stop_price']) < 0:
+        if row['stop_price'] is not None and direction*(stop-row['stop_price']) < 0:
             raise ValueError('底單停損只能收緊，不可放寬已保存保護')
         quote=self.s._fresh_risk_quote(row)
         if quote is not None and crossed_exit(row['action'],quote,stop,None) and not payload.get('confirmed'):

@@ -24,7 +24,7 @@ def confirmed_supertrend_ai(bars: pd.DataFrame, cutoff) -> pd.DataFrame:
         closed[name] = np.nan
     if closed.empty:
         return closed
-    complete = closed['minutes'].eq(15)
+    complete = closed.get('coverage_minutes', closed['minutes']).eq(15) & closed['minutes'].gt(0)
     missing = (closed['session_id'].eq(closed['session_id'].shift())
                & closed['timestamp'].diff().ne(pd.Timedelta(minutes=15)))
     groups = ((~complete) | missing).cumsum()

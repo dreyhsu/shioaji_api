@@ -76,7 +76,10 @@
     $('broker-state').textContent=data.status.broker_ready?'核對一致':'待核對';$('account').textContent=data.account;
     const ready=data.status.manual_order_ready;
     $('manual-state').textContent=!data.status.connected?'服務未就緒':ready&&Object.values(ready).some(Boolean)?'目前可送單':'請查看交易狀態';
-    $('curve-state').textContent=data.status.bars_ready?'收定 K 棒已就緒':'曲線進場等待歷史資料';
+    const curveReady=data.status.curve_entry_ready;
+    $('curve-state').textContent=curveReady
+      ? Object.values(curveReady).some(Boolean)?'等待相鄰完整收定 K 棒訊號':'等待有效即時行情及券商核對'
+      : data.status.bars_ready?'收定 K 棒已就緒':'歷史 K 棒待修復；請查看即時交易狀態';
     $('observation-at').textContent=data.last_verified_at||data.observation?.observed_at||'尚無核對紀錄';
     $('snapshot-state').textContent=data.status.inspection_error?'委託觀測保存失敗，請查看 trade 日誌':data.status.connected?'交易服務已連線':'交易服務未連線／快照過期';
     $('refresh-broker').disabled=busy||!data.status.connected;

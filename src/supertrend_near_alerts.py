@@ -8,6 +8,7 @@ import pandas as pd
 from alert_rules import Candidate
 import session_bars as sb
 from supertrend import confirmed_supertrend
+import indicator_coverage as coverage
 
 RULE = 'supertrend_near'
 MINUTE = pd.Timedelta(minutes=1)
@@ -38,7 +39,7 @@ class SupertrendNearAlerts:
         if closed.empty:
             return []
         key = pd.util.hash_pandas_object(
-            closed[['timestamp', 'session_id', 'high', 'low', 'close', 'minutes']],
+            closed[coverage.fields(closed, ['timestamp', 'session_id', 'high', 'low', 'close', 'minutes'])],
             index=True).to_numpy().tobytes()
         if key != self._key:
             self._hours = confirmed_supertrend(closed, end)

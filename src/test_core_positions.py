@@ -327,6 +327,39 @@ def test_real_supertrend_uses_month_history_and_never_an_unclosed_hour(rig,monke
         r.service.positions.supertrend('TMF_MOCK')
 
 
+@pytest.mark.parametrize('fast', [False, True])
+def test_month_supertrend_uses_confirmed_no_trade_coverage_and_invalidates_evidence(rig, monkeypatch, fast):
+    from test_indicator_coverage import calendar_document
+    import market_health as mh
+    r = rig
+    r.runtime.step()  # establish the configured month-contract alias
+    r.now[0] = pd.Timestamp('2026-11-19 11:30:17')
+    r.service._calendar = mh.SessionCalendar(calendar_document('TMF209912'))
+    stamps = pd.date_range('2026-11-18 15:00', '2026-11-19 04:59', freq='min').append(
+        pd.date_range('2026-11-19 08:45', '2026-11-19 11:29', freq='min'))
+    frame = sb.add_sessions(pd.DataFrame(dict(minute_start=stamps, open=10000., high=10100.,
+        low=9900., close=10000., volume=1., amount=10000.)))
+    frame = frame[frame.minute_start != pd.Timestamp('2026-11-19 09:02')].copy()
+    with db.session(r.path) as conn:
+        conn.execute("DELETE FROM minute_bars WHERE code='TMF209912'")
+        conn.execute("DELETE FROM hourly_bars WHERE code='TMF209912'")
+        db.upsert_minute_bars(conn, 'TMF209912', frame)
+        if fast:
+            import monitor
+            hours = sb.minute_bars_to_hourly(frame)
+            db.upsert_hourly_bars(conn, 'TMF209912', hours, monitor.last_closed_index(hours, r.now[0]))
+            db.mark_dashboard_derived(conn, 'TMF209912', db.chart_versions(conn, 'TMF209912')[0], frame, hours)
+    if fast:
+        monkeypatch.setattr(db, 'load_minute_bars', lambda *a, **kw: pytest.fail('fast path loaded full history'))
+    st = r.service.positions.supertrend('TMF_MOCK')
+    assert st['code'] == 'TMF209912' and st['source_time'] == '2026-11-19 09:45:00'
+    # Removing the evidence invalidates the cached success without a price edit.
+    document = calendar_document('OTHER')
+    r.service._calendar = mh.SessionCalendar(document)
+    with pytest.raises(ValueError, match='暖機或缺口'):
+        r.service.positions.supertrend('TMF_MOCK')
+
+
 def test_closing_core_preserves_companion_wave_economics_and_manual_target(rig,monkeypatch):
     r=rig;setup_core(r,monkeypatch)
     a=place(r,role='core')

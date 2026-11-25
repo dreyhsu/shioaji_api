@@ -62,9 +62,10 @@ class CurveEntryController:
                 raise ValueError('部位類型必須是 swing 或 core')
             if position_role == 'core':
                 contract = service._find_contract(contract_code)
-                service.positions.initial_stop(str(contract.code),action)
+                service.positions.initial_stop(str(contract.code),action,
+                    allow_pending=getattr(service, 'allow_pending_indicators', False))
             else:
-                service._risk_context(service.code)
+                service._entry_atr()
             curve = self._curve(curve_id)
             now = pd.Timestamp(service._now())
             with db.session(service.db_path) as conn:

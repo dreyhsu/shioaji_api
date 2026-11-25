@@ -64,11 +64,12 @@ class OrderSession:
         self._check()
         contract = args[0] if args else kwargs.get('contract')
         order = args[1] if len(args) > 1 else kwargs.get('order')
-        if _enum_text(_value(order, 'octype')) == 'Cover':
-            self.service.load_quotes()
-            for code in (str(contract.code), getattr(self.service, '_exit_signal_quote_code', None)):
-                if code and self.service._manual_order_market_error(code):
-                    raise ValueError('即時行情來源已失效，暫停自動平倉')
+        self.service.load_quotes()
+        signal_code = getattr(self.service, '_exit_signal_quote_code', None) if _enum_text(
+            _value(order, 'octype')) == 'Cover' else getattr(self.service, '_entry_signal_quote_code', None)
+        for code in (str(contract.code), signal_code):
+            if code and self.service._manual_order_market_error(code):
+                raise ValueError('即時行情來源已失效，暫停送單')
         return self.api.place_order(*args, **kwargs)
 
     def cancel_order(self, *args, **kwargs):
@@ -148,8 +149,7 @@ class ClosedMinuteEntry(CurveEntryController):
         now = pd.Timestamp(service._now())
         closed, _ = service._curve_source(service.code, curve['timeframe'], closed=True)
         contract = service._find_contract(entry['contract_code'])
-        if (service._fresh_risk_quote({'contract_code': str(contract.code)}) is None
-                or service.closed_price({'contract_code': str(contract.code)}) is None):
+        if service._fresh_risk_quote({'contract_code': str(contract.code)}) is None:
             return
         watermark = entry.get('last_checked_minute')
         for index in _pending_minute_indices(closed, entry['check_from'], watermark):
@@ -194,6 +194,7 @@ class ClosedMinuteEntry(CurveEntryController):
             if not claimed:
                 return
             try:
+                service._entry_signal_quote_code = service.code
                 with trace_scope(**timing):
                     result = service.place_order(dict(contract_code=entry['contract_code'], action=entry['action'],
                         quantity=entry['quantity'], price=0, price_type='MKT', order_type='IOC',
@@ -203,6 +204,8 @@ class ClosedMinuteEntry(CurveEntryController):
             except Exception:
                 # Keep the claim, even if the transport accepted then lost its response.
                 self._update(entry['id'], state='submitting', error='送單結果待核對，不自動重送')
+            finally:
+                service._entry_signal_quote_code = None
             return
 
     def arm(self, *args, **kwargs):
@@ -219,6 +222,8 @@ class ClosedMinuteEntry(CurveEntryController):
 
 
 class IndependentTradingService(TradingService):
+    allow_pending_indicators = True
+
     def __init__(self, *args, fetcher_settings=None, position_sync_codes=None, **kwargs):
         kwargs['start_worker'] = False
         kwargs['health_enabled'] = True
@@ -420,8 +425,12 @@ class IndependentTradingService(TradingService):
         with db.read_session(self.db_path) as conn:
             if pending_command(conn,self.code,'simulation' if self.simulation else 'production'):
                 return False
-        return (self._curve_data_ready() and self._broker_ready and not self._recovery.pending
-                and self._api is not None and self.window() is not None)
+        return (self._broker_ready and not self._recovery.pending
+                and self._api is not None and self.window() is not None
+                and self._manual_order_market_error(self.code) is None
+                and (not entry.get('contract_code')
+                     or self._manual_order_market_error(self._quote_aliases.get(
+                         entry['contract_code'], entry['contract_code'])) is None))
 
     def _trades_by_id(self, *, force=False):
         terminal = {'Filled', 'Cancelled', 'Failed', 'Rejected'}
@@ -598,6 +607,7 @@ class IndependentTradingService(TradingService):
         return apply_contract(self, row, limit)
 
     def _risk_settings_saved(self, conn, row_id, now):
+        super()._risk_settings_saved(conn, row_id, now)
         conn.execute('INSERT OR REPLACE INTO managed_tick_risk_rules VALUES (?,?)', (row_id, now))
         conn.execute('DELETE FROM managed_tick_exit_hits WHERE order_id=?', (row_id,))
         conn.execute('DELETE FROM managed_curve_exit_ticks WHERE order_id=?', (row_id,))
@@ -1109,14 +1119,22 @@ class IndependentTradingService(TradingService):
             for code, error in manual_errors.items()}
         with db.read_session(self.db_path) as conn:
             unknown_command = pending_command(conn,self.code,'simulation' if self.simulation else 'production')
+            pending_atr = {r[0] for r in conn.execute('SELECT p.order_id FROM managed_pending_atr p '
+                'JOIN managed_orders o ON o.id=p.order_id WHERE o.code=? AND o.simulation=?',
+                (self.code, int(self.simulation)))}
         if unknown_command:
             status['manual_order_ready'] = {code:False for code in manual_errors}
             manual_errors = {code:'先前交易指令結果待核對，請至委託與結案管理處理' for code in manual_errors}
         status['manual_order_errors'] = manual_errors
+        status['curve_entry_ready'] = {code: ready and self._manual_order_market_error(self.code) is None
+            for code, ready in status['manual_order_ready'].items()}
+        if 'protection' in status:
+            status['protection']['curve_entry'] = (any(status['curve_entry_ready'].values())
+                                                  and self.auto_entry_enabled())
         status['entry_contracts'] = self.entry_contracts()
         active = [order for order in orders if order.get('active')]
         if 'protection' in status:
-            for key, field in (('fixed_exit', 'fixed_stop'), ('breakeven', 'fixed_stop'), ('curve_exit', 'fixed_stop')):
+            for key, field in (('fixed_exit', 'fixed_stop'), ('breakeven', 'breakeven'), ('curve_exit', 'curve_exit')):
                 status['protection'][key] = bool(active) and all(order['protection'][field] for order in active)
             curves = [order for order in active if order.get('curve_id')]
             if curves:
@@ -1125,6 +1143,7 @@ class IndependentTradingService(TradingService):
         status['pending_external_risk'] = sum(bool(row['active'] and row.get('order_origin') == 'external_position'
                                                    and not row['auto_exit']) for row in orders)
         status['broker_external_orders'] = list(getattr(self, '_external_working_orders', []))
-        status['pending_default_atr'] = sum(bool(row['active'] and row.get('order_origin') in {'external_order','external_position'}
-            and row['auto_exit'] and not row['atr']) for row in orders)
+        status['pending_default_atr'] = sum(bool(row['active'] and row.get('position_role') != 'core'
+            and row['auto_exit'] and (row['id'] in pending_atr or (not row['atr']
+                and row.get('order_origin') in {'external_order','external_position'}))) for row in orders)
         return dict(status=status, orders=orders, contracts=status['entry_contracts'], margin=self.margin_cache)

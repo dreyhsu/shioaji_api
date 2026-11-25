@@ -5,13 +5,14 @@ import pandas as pd
 
 from alert_rules import Candidate
 import session_bars as sb
+import indicator_coverage as coverage
 from supertrend import confirmed_supertrend
 from supertrend_ai import confirmed_supertrend_ai
 
 RULE = 'supertrend_opposite'
 
 
-def alert_candidates(minute_bars, hourly, code, minute_start, now, config):
+def alert_candidates(minute_bars, hourly, code, minute_start, now, config, *, calendar=None):
     """One event on entry into each opposing pair, only at the live 15m close.
 
     Compare both indicators as they were known at each candle close, including
@@ -31,7 +32,8 @@ def alert_candidates(minute_bars, hourly, code, minute_start, now, config):
         return []
     # Use the same LuxAlgo calculation as the Dashboard's 15m overlay. The
     # standard ATR-10 / factor-3 indicator remains exclusive to the 1h side.
-    quarters = confirmed_supertrend_ai(sb.minute_bars_to_interval(minute_bars, 15), end)
+    quarters = confirmed_supertrend_ai(coverage.annotate(
+        sb.minute_bars_to_interval(minute_bars, 15), 15, calendar, minute_bars=minute_bars), end)
     quarters['available_at'] = quarters['timestamp'] + pd.Timedelta(minutes=15)
     hours = confirmed_supertrend(hourly, end)
     if len(quarters) < 2 or hours.empty or quarters.iloc[-1]['available_at'] != end:

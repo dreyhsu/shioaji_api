@@ -392,6 +392,8 @@ def create_app(service=None, *, start_loop=True, **service_options):
                            and -5 <= snapshot_age <= runtime.service.health_settings.heartbeat_seconds):
             result['status'].update(connected=False, broker_ready=False,
                 error='trade 背景工作失敗或尚未就緒' if failure else 'trade 背景快照已過期')
+            for key in ('manual_order_ready', 'curve_entry_ready'):
+                result['status'][key] = {code: False for code in result['status'].get(key, {})}
             for key in ('fixed_exit', 'breakeven', 'curve_exit', 'curve_entry'):
                 if key in result['status'].get('protection', {}):
                     result['status']['protection'][key] = False

@@ -193,13 +193,79 @@ def test_monitor_wiring_checks_quote_only_cycles_and_gates(rig, tmp_path, monkey
         runtime.pullback_alerts, runtime.settings = PullbackAlerts(), mh.HealthSettings()
         runtime.notifier = NS(submit=lambda *args: queued.append(args) or True)
         monkeypatch.setattr(monitor.mh, 'read_health', lambda *args: r.health)
-        assert runtime._check_pullback_alerts(r.calendar, r.now, False) == 0
         cfg.code = 'TMFL6'
-        assert runtime._check_pullback_alerts(r.calendar, r.now, True) == 0
+        assert runtime._check_pullback_alerts(r.calendar, r.now) == 0
         cfg.code = 'TMFR1'
         cfg.enable_telegram = False
-        assert runtime._check_pullback_alerts(r.calendar, r.now, True) == 0
+        assert runtime._check_pullback_alerts(r.calendar, r.now) == 0
         cfg.enable_telegram = True
-        assert runtime._check_pullback_alerts(r.calendar, r.now, True) == 1
-        assert runtime._check_pullback_alerts(r.calendar, r.now + pd.Timedelta(seconds=1), True) == 0
+        assert runtime._check_pullback_alerts(r.calendar, r.now) == 1
+        assert runtime._check_pullback_alerts(r.calendar, r.now + pd.Timedelta(seconds=1)) == 0
         assert len(queued) == 1
+
+
+def test_confirmed_no_trade_minutes_complete_indicators_without_price_fill(rig):
+    r = rig
+    # Last minute of a five-minute candle and an earlier hour's minute had no
+    # trades. Their prices/volume stay absent; close is the last actual trade.
+    empty = {pd.Timestamp('2026-11-19 11:29'), pd.Timestamp('2026-11-19 09:02')}
+    r.calendar.empty_minutes.update(empty)
+    r.bars = r.bars.loc[~r.bars.minute_start.isin(empty)].copy()
+    r.hours = sb.minute_bars_to_hourly(r.bars)
+    before_bars, before_hours = r.bars.copy(deep=True), r.hours.copy(deep=True)
+    assert hits(r)
+    assert r.evaluator._middle == 10000.
+    pd.testing.assert_frame_equal(r.bars, before_bars)
+    pd.testing.assert_frame_equal(r.hours, before_hours)
+    # An unresolved gap still resets hourly ATR; no stale regime is reused.
+    r.calendar.empty_minutes.remove(pd.Timestamp('2026-11-19 09:02'))
+    r.calendar = r.calendar.for_code('TMFR1')
+    assert not hits(r)
+
+
+def test_fully_empty_five_minute_bucket_has_no_close_even_when_confirmed(rig):
+    r = rig
+    empty = set(pd.date_range('2026-11-19 11:25', periods=5, freq='min'))
+    r.calendar.empty_minutes.update(empty)
+    r.bars = r.bars.loc[~r.bars.minute_start.isin(empty)].copy()
+    r.hours = sb.minute_bars_to_hourly(r.bars)
+    assert not hits(r)
+
+
+def test_monitor_history_gap_outside_required_indicators_does_not_block(rig, tmp_path, monkeypatch):
+    from fetcher_storage import FetcherStore
+    r = rig
+    # Older gap is outside the SMA window; ST has >10 complete hours since it.
+    missing = pd.Timestamp('2026-11-18 15:02')
+    bars = r.bars.loc[(r.bars.minute_start != missing)
+                      & (r.bars.minute_start + pd.Timedelta(minutes=1) <= r.now)].copy()
+    bars['amount'] = bars.close * bars.volume
+    cfg = monitor.MonitorConfig(db_path=tmp_path/'unified.db', fetcher_db=r.source,
+                               mode='production', alerts_config=r.config.path)
+    queued = []
+    notifier = NS(submit=lambda *args: queued.append(args) or True,
+                  set_enabled=lambda *args: None, close=lambda: None,
+                  snapshot=lambda: {}, record_error=lambda *args: None)
+    monkeypatch.setattr(monitor, 'MonitorNotifier', lambda *args, **kwargs: notifier)
+    store = FetcherStore(r.source)
+    try:
+        store.bars('TMFR1', 'production', [dict(row, complete=True) for row in bars.to_dict('records')],
+                   'broker', 'broker-owner', 1)
+        store.quotes([dict(r.quote, volume=1.)])
+        mh.atomic_json(tmp_path/'.health'/'source.db'/'tick-fetcher.json', r.health)
+        with db.session(cfg.db_path) as conn:
+            db.upsert_minute_bars(conn, 'TMFR1', bars.head(1))
+            runtime = monitor.MonitorRuntime(conn, cfg, settings=mh.HealthSettings(),
+                calendar=r.calendar, clock=lambda: r.now, monotonic=lambda: 0.)
+            try:
+                runtime.step()
+                health = mh.read_health(runtime.publisher.path)
+                assert health['bars']['ready'] is False
+                assert health['bars']['blocking_missing_count'] == 1
+                assert health['state'] == 'degraded'
+                assert len(queued) == 1
+                assert conn.execute('SELECT kind FROM telegram_alerts').fetchone()[0] == RULE
+            finally:
+                runtime.close()
+    finally:
+        store.close()

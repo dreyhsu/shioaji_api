@@ -17,7 +17,7 @@
     "cooldown_minutes": 10
   },
   "supertrend_bollinger_pullback": {
-    "_comment": "Signal-code monitor only: confirmed 1h SuperTrend (ATR 10 / multiplier 3), valid realtime price strictly below the last complete 5m Bollinger SMA20 in uptrend or strictly above it in downtrend. Observation alert only. Both directions share one persistent 30-minute cooldown, measured from alert claim time. Complete indicator history and healthy current tick source required; no historical replay. Reload settings next cycle; restart monitor for new code.",
+    "_comment": "Signal-code monitor only: confirmed 1h SuperTrend (ATR 10 / multiplier 3), valid realtime price strictly below the last complete 5m Bollinger SMA20 in uptrend or strictly above it in downtrend. Observation alert only. Both directions share one persistent 30-minute cooldown, measured from alert claim time. Required indicator windows and healthy current tick source are checked independently of global bars.ready. Calendar-confirmed no-trade minutes remain blank; each indicator candle needs actual trades. Unknown required gaps still block; no historical replay. Reload settings next cycle; restart monitor for new code.",
     "enabled": true,
     "cooldown_minutes": 30
   },
