@@ -18,6 +18,7 @@ import shioaji as sj
 from dotenv import load_dotenv
 
 import db
+from config_io import read_config, loads_config
 from order_reconciliation import pending_command
 from latency_trace import link_order, order_link, trace_scope
 import market_clock
@@ -38,7 +39,7 @@ from position_reconciliation import plan_cover_repairs, position_totals, Reconci
 from alert_rules import DEFAULT_CONFIG_PATH as DEFAULT_ALERTS_PATH
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SETTINGS_PATH = PROJECT_ROOT / "config" / "trading.json"
+DEFAULT_SETTINGS_PATH = PROJECT_ROOT / "config" / "trading.ini"
 TICK_STALE_SECONDS = 10
 MONITOR_INTERVAL_SECONDS = 0.5
 
@@ -65,14 +66,25 @@ def align_tick(price: float, tick: float, direction: int = 0) -> float:
     return round(units * tick, 10)
 
 
-def stop_target_prices(action: str, entry_price: float, atr: float) -> tuple[float, float]:
-    """Return a 0.5-ATR stop and 2-ATR target for the side of an entry."""
+def stop_target_prices(action: str, entry_price: float, atr: float,
+                       stop_atr_multiplier: float = 0.5,
+                       target_atr_multiplier: float = 2.0) -> tuple[float, float]:
+    """Return ATR defaults using the multipliers captured for this order."""
     if action not in {"Buy", "Sell"}:
         raise ValueError("action must be Buy or Sell")
     if not math.isfinite(entry_price) or not math.isfinite(atr) or atr <= 0:
         raise ValueError("entry price and ATR must be finite; ATR must be positive")
+    for value in (stop_atr_multiplier, target_atr_multiplier):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise ValueError("ATR multipliers must be positive finite numbers")
     direction = 1 if action == "Buy" else -1
-    return entry_price - direction * 0.5 * atr, entry_price + direction * 2 * atr
+    return entry_price - direction * stop_atr_multiplier * atr, entry_price + direction * target_atr_multiplier * atr
+
+
+def order_stop_target_prices(row, entry_price=None, atr=None):
+    """Legacy orders keep their historical defaults, independent of live INI edits."""
+    return stop_target_prices(row['action'], row['avg_fill_price'] if entry_price is None else entry_price,
+        row['atr'] if atr is None else atr, row.get('stop_atr_multiplier', 0.5), row.get('target_atr_multiplier', 2.0))
 
 
 def crossed_exit(action: str, price: float, stop: float | None, target: float | None) -> str | None:
@@ -248,7 +260,7 @@ class TradingService:
 
     def _setting_enabled(self, key) -> bool:
         try:
-            config = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            config = read_config(self.settings_path)
             return config.get(key, True) is True
         except (OSError, ValueError, AttributeError):
             return True
@@ -256,14 +268,35 @@ class TradingService:
     def breakeven_settings(self) -> dict[str, float]:
         return self._point_settings({"breakeven_trigger_points": 100.0, "breakeven_offset_points": 5.0})
 
+    def atr_settings(self) -> dict[str, Any]:
+        """Reload new-order defaults atomically; invalid edits retain the last valid pair."""
+        defaults = dict(stop_atr_multiplier=0.5, target_atr_multiplier=2.0)
+        previous = getattr(self, '_atr_settings_valid', (None, defaults))
+        try:
+            raw = self.settings_path.read_text(encoding='utf-8-sig')
+            settings = previous[1]
+            if raw != previous[0]:
+                config = loads_config(raw, self.settings_path)
+                settings = {key: config.get(key, value) for key, value in defaults.items()}
+                for value in settings.values():
+                    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                        raise ValueError('invalid ATR multiplier')
+                settings = {key: float(value) for key, value in settings.items()}
+            self._atr_settings_valid = (raw, settings)
+            error = None
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
+            settings = previous[1]
+            error = 'settings_unavailable' if isinstance(exc, OSError) else 'invalid_config'
+        return {**settings, 'atr_config_error': error}
+
     def _profit_lock_policy(self, row=None) -> ProfitLockPolicy:
         """Reload a whole policy, retaining the last valid policy on edit/read errors."""
         if row and row.get('_core_position'):
             return self.positions.policy()
         previous = getattr(self, '_profit_lock_valid', (None, ProfitLockPolicy()))
         try:
-            raw = self.settings_path.read_text(encoding='utf-8')
-            policy = previous[1] if raw == previous[0] else ProfitLockPolicy.from_config(json.loads(raw))
+            raw = self.settings_path.read_text(encoding='utf-8-sig')
+            policy = previous[1] if raw == previous[0] else ProfitLockPolicy.from_config(loads_config(raw, self.settings_path))
             self._profit_lock_valid = (raw, policy)
             self._profit_lock_config_error = None
             return policy
@@ -279,7 +312,7 @@ class TradingService:
     def _point_settings(self, defaults: dict[str, float]) -> dict[str, float]:
         """Reload point settings like the existing trading switches; retain safe defaults."""
         try:
-            config = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            config = read_config(self.settings_path)
         except (OSError, ValueError):
             return defaults
         if not isinstance(config, dict):
@@ -1035,7 +1068,7 @@ class TradingService:
                     # so a resting order cannot consume pre-fill tick extremes.
                     updates['profit_lock_started_at'] = now
                 if not int(current.get("levels_customized", 0)) and current['atr'] > 0:
-                    stop, target = stop_target_prices(current["action"], avg, current["atr"])
+                    stop, target = order_stop_target_prices(current, entry_price=avg)
                     tick = float(current.get("contract_tick") or 1)
                     updates.update(stop_price=align_tick(stop, tick), target_price=None if current.get("curve_id") else align_tick(target, tick))
                 if current.get("breakeven_enabled") and current.get("breakeven_triggered_at"):
@@ -1606,6 +1639,7 @@ class TradingService:
             "auto_exit_enabled": self.auto_exit_enabled(),
             "auto_entry_enabled": self.auto_entry_enabled(),
             **self.breakeven_settings(),
+            **self.atr_settings(),
             **self.profit_lock_settings(),
             "curve_entry": self.curve_entry.snapshot(),
             "core_supertrends": self.positions.preview(),
@@ -1613,7 +1647,7 @@ class TradingService:
             "core_config_error": self.positions.config_error,
             "position_error": self.positions.error,
             "error": error,
-            **({"orders": self.orders()} if include_orders else {}),
+            **({"orders": self.orders(current_only=True)} if include_orders else {}),
         }
 
     def contracts(self, *, subscribe_first=True) -> list[dict]:
@@ -1737,7 +1771,7 @@ class TradingService:
                 strategy = self.positions.lookup(row['id'])
                 if strategy and not strategy.get('_core_position'):
                     row = strategy
-                stop, target = stop_target_prices(row['action'], row['avg_fill_price'], atr)
+                stop, target = order_stop_target_prices(row, atr=atr)
                 for floor in (row['stop_price'], row['breakeven_price'], row['profit_lock_price']):
                     if floor is not None:
                         stop = max(stop, floor) if row['action'] == 'Buy' else min(stop, floor)
@@ -1815,8 +1849,10 @@ class TradingService:
         if role == 'core' and curve_id is not None:
             raise ValueError('底單使用 SuperTrend 與回撤保本，不接受停利曲線')
         preview_price = price if price_type == "LMT" else None
+        atr_defaults = self.atr_settings()
         stop, target = ((core_stop,None) if role=='core' else
-                        stop_target_prices(action, preview_price, atr) if preview_price and atr > 0 else (None, None))
+                        stop_target_prices(action, preview_price, atr, atr_defaults['stop_atr_multiplier'],
+                            atr_defaults['target_atr_multiplier']) if preview_price and atr > 0 else (None, None))
         stop = None if stop is None else align_tick(stop, tick)
         target = None if target is None or curve_id is not None else align_tick(target, tick)
         row_id = str(uuid.uuid4())
@@ -1829,13 +1865,15 @@ class TradingService:
                     id, code, contract_code, action, quantity, price, price_type, order_type,
                     atr, stop_price, target_price, curve_id, curve_check_from, auto_exit, simulation, contract_tick,
                     entry_trade_id, entry_status, active, created_at, updated_at,
-                    breakeven_enabled, profit_lock_enabled, profit_lock_started_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 1, ?)""",
+                    breakeven_enabled, profit_lock_enabled, profit_lock_started_at,
+                    stop_atr_multiplier, target_atr_multiplier
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 1, ?, ?, ?)""",
                 (row_id, self.code, canonical_code, action, quantity, price, price_type, order_type,
                  atr, stop, target, curve_id,
                  pd.Timestamp(self._now()).ceil("min").isoformat(sep=" ") if curve_id is not None else None,
                  int(self.auto_exit_enabled()), int(self.simulation), tick,
-                 f"unresolved:{row_id}", "submitting", now, now, now),
+                 f"unresolved:{row_id}", "submitting", now, now, now,
+                 atr_defaults['stop_atr_multiplier'], atr_defaults['target_atr_multiplier']),
             )
             if getattr(self, 'latency', None) is not None:
                 link_order(conn, row_id)
@@ -2084,7 +2122,7 @@ class TradingService:
         row = self._editable_risk_order(row_id)
         target = None
         if curve_id is None:
-            _, target = stop_target_prices(row["action"], row["avg_fill_price"], row["atr"])
+            _, target = order_stop_target_prices(row)
             target = align_tick(target, float(row.get("contract_tick") or 1))
         return self.update_risk_settings(row_id, curve_id=curve_id, stop_price=row["stop_price"],
                                          target_price=target, breakeven_enabled=bool(row["breakeven_enabled"]),
@@ -2138,14 +2176,27 @@ class TradingService:
             self._sync_managed_orders(force=True)
         return self._public_order(self.positions.lookup(row_id) or self._active_order(row_id))
 
-    def orders(self) -> list[dict]:
+    def orders(self, *, current_only: bool = False) -> list[dict]:
         with db.session(self.db_path) as conn:
-            rows = conn.execute('''SELECT * FROM managed_orders WHERE code=? AND simulation=? AND active=1
+            if current_only:
+                # Include inactive quantity discrepancies for review, as well
+                # as all active working/unknown orders. History remains in DB.
+                rows = conn.execute('''SELECT m.* FROM managed_orders m WHERE m.code=? AND m.simulation=?
+                    AND (m.active=1 OR (COALESCE(m.broker_octype,'')!='Cover'
+                         AND m.filled_quantity>m.exit_filled_quantity))
+                    AND NOT EXISTS (SELECT 1 FROM core_positions p WHERE p.origin_order_id=m.id
+                                    AND p.code=m.code AND p.simulation=m.simulation)
+                    ORDER BY m.created_at DESC''',
+                    (self.code, int(self.simulation))).fetchall()
+                origins = set()
+            else:
+                rows = conn.execute('''SELECT * FROM managed_orders WHERE code=? AND simulation=? AND active=1
                 UNION SELECT * FROM (SELECT * FROM managed_orders WHERE code=? AND simulation=? ORDER BY created_at DESC LIMIT 30)
                 ORDER BY created_at DESC''', (self.code,int(self.simulation),self.code,int(self.simulation))).fetchall()
         result = []
-        strategies=self.positions.cores(include_closed=True)
-        origins={row['origin_order_id'] for row in strategies}
+        strategies=self.positions.cores(include_closed=not current_only, include_remaining=current_only)
+        if not current_only:
+            origins={row['origin_order_id'] for row in strategies}
         for row in rows:
             if row['id'] in origins:
                 continue
@@ -2168,6 +2219,7 @@ class TradingService:
         item = {key: row.get(key) for key in (
             "id", "code", "contract_code", "action", "quantity", "filled_quantity",
             "avg_fill_price", "price", "price_type", "order_type", "atr", "stop_price",
+            "stop_atr_multiplier", "target_atr_multiplier",
             "target_price", "curve_id", "auto_exit", "simulation", "entry_trade_id",
             "curve_check_from", "contract_tick", "breakeven_enabled", "breakeven_triggered_at", "breakeven_price", "risk_revision",
             "profit_lock_enabled", "profit_lock_peak_points", "profit_lock_triggered_at", "profit_lock_price",
@@ -2178,6 +2230,8 @@ class TradingService:
             "strategy_entry_price", "broker_backing_lots", "supertrend", "supertrend_error", "close_attempt", "core_position_id", "core_reserved_quantity", "origin_order_id", "strategy_managed",
         )}
         item.update(self._order_breakeven_settings(row))
+        item.update(stop_atr_multiplier=row.get('stop_atr_multiplier', 0.5),
+                    target_atr_multiplier=row.get('target_atr_multiplier', 2.0))
         policy = self.positions.policy() if row.get('_core_position') else self._profit_lock_policy()
         item.update(policy.public())
         item.update(policy.order_settings(float(row.get('profit_lock_peak_points') or 0)))
@@ -2194,7 +2248,7 @@ class TradingService:
         entry = row.get("avg_fill_price") or row.get("price")
         item["default_stop_price"] = item["default_target_price"] = None
         if entry and row.get("atr"):
-            stop, target = stop_target_prices(row["action"], float(entry), float(row["atr"]))
+            stop, target = order_stop_target_prices(row, entry_price=float(entry))
             tick = float(row.get("contract_tick") or 1)
             item.update(default_stop_price=align_tick(stop, tick), default_target_price=align_tick(target, tick))
         quote = self._fresh_risk_quote(row)

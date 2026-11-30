@@ -1,7 +1,7 @@
 # 行情恢復、獨立監督及正式切換
 
 
-模式改由 `config/runtime.json` 控制（預設 Mock），不接受模式命令列參數。整體啟動與設定以 [runtime_and_dashboard.md](runtime_and_dashboard.md) 為準；以下個別服務命令只會在設定為非 Mock 時連線。
+模式改由 `config/runtime.ini` 控制（預設 Mock），不接受模式命令列參數。整體啟動與設定以 [runtime_and_dashboard.md](runtime_and_dashboard.md) 為準；以下個別服務命令只會在設定為非 Mock 時連線。
 本修復不會在匯入模組時登入、送單或發送通知。開發驗證僅使用 `tss`、暫存 SQLite 和注入的模擬券商；沒有停止、重啟或更動現有正式服務。
 
 2026-10-28 驗證：完整離線套件 610 項通過，包含本次新增 53 項故障與部署驗證；前端 JavaScript 語法檢查通過。仍有既有 `pytest_freezegun` 的 deprecation warnings。券商模擬帳號整合、正式程序角色、實際成交及跨程序登入／登出影響尚未核實，不在離線測試的證明範圍內。
@@ -23,7 +23,7 @@
 
 ## 狀態與預設值
 
-`config/market_health.json` 控制 API timeout、連續失敗門檻、退避、行情過期及通知間隔。錯誤設定直接拒絕啟動，不默默沿用錯誤值。設定變動需重啟相應服務；交易日曆每個工作週期重新讀取。
+`config/market_health.ini` 控制 API timeout、連續失敗門檻、退避、行情過期及通知間隔。錯誤設定直接拒絕啟動，不默默沿用錯誤值。設定變動需重啟相應服務；交易日曆每個工作週期重新讀取。
 
 - session／認證失效直接排入恢復；一般傳輸連續失敗預設兩次後恢復。SDK 呼叫自身的 session 錯誤不再對同一失效 session 重試三遍。
 - 預設等待 5 秒，後續指數退避最高 120 秒，連續第六次嘗試起每 600 秒一次；即使認證長期無效也不密集登入。
@@ -36,9 +36,9 @@
 
 ## 交易日曆是正式啟用前置條件
 
-**未隨修復附上未經核實的正式交易日曆。** `config/market_calendar.example.json` 是格式範例，來源字串刻意使驗證拒絕使用；不能直接改檔名冒充已驗證日曆。
+**未隨修復附上未經核實的正式交易日曆。** `config/market_calendar.example.ini` 是格式範例，來源字串刻意使驗證拒絕使用；不能直接改檔名冒充已驗證日曆。
 
-請依期交所公告及實際供應商規格建立 `config/market_calendar.json`：
+請依期交所公告及實際供應商規格建立 `config/market_calendar.ini`：
 
 - `source`：公告來源、核對日期與核對者等可追溯資訊。
 - `coverage_start`／`coverage_end`：已完整核對的時間範圍，起點含、終點不含；涵蓋回補起點至預期運行期間。
@@ -124,7 +124,7 @@ conda run -n tss python -c "import sys; print(sys.executable)"
 -X utf8 -u src\health_watchdog.py --db data\tmf.db --code TMFR1 --notify
 ```
 
-以有權讀取專案設定及券商憑證的部署帳號執行，設定同一工作「不啟動新的執行個體」。monitor／watchdog 可設定失敗後重啟；trading 不設定自動重啟，先核對委託與部位。正式模式須確認 `config/runtime.json` 的 `mode` 為 `production`；新版服務不依 `.env` 切換模式。工作排程器的執行時間限制、電池供電及睡眠條件也應符合常駐需求。
+以有權讀取專案設定及券商憑證的部署帳號執行，設定同一工作「不啟動新的執行個體」。monitor／watchdog 可設定失敗後重啟；trading 不設定自動重啟，先核對委託與部位。正式模式須確認 `config/runtime.ini` 的 `mode` 為 `production`；新版服務不依 `.env` 切換模式。工作排程器的執行時間限制、電池供電及睡眠條件也應符合常駐需求。
 
 Windows supervisor 建立自己的子程序群組，先嘗試 `CTRL_BREAK`，逾時或無主控台時才透過自己持有的子程序 handle 停止它，不呼叫 Unix 的 `killpg`／`SIGKILL`。互動執行可用 Ctrl+C 正常關閉；若強制終止排程工作，另行核對健康檔中的子程序 PID，不能假定它已一併結束。共用程序鎖仍會阻擋另一份服務重複登入。
 

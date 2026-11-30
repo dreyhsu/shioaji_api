@@ -10,3 +10,4 @@ out/
 *.db
 *.db-wal
 *.db-shm
+reports/**/qa/chrome-profile/

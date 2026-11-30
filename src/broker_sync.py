@@ -93,7 +93,7 @@ def save_execution(conn, row_id, record, expected, phase, identity):
 
 
 def synchronize(service, trades, positions, actual, kwargs):
-    from trading import align_tick, stop_target_prices
+    from trading import align_tick, order_stop_target_prices
     stamp = str(pd.Timestamp(service._now()))
     account = er.account_key(service._api.futopt_account)
     with db.read_session(service.db_path) as conn:
@@ -185,14 +185,17 @@ def synchronize(service, trades, positions, actual, kwargs):
                 if not math.isfinite(tick) or tick <= 0:
                     raise ReconciliationPending('App 委託合約最小跳動單位無效')
                 enabled = int(record['octype'] != 'Cover')
+                atr_defaults = service.atr_settings()
                 conn.execute('''INSERT INTO managed_orders
                     (id,code,contract_code,action,quantity,price,price_type,order_type,atr,
                      auto_exit,breakeven_enabled,profit_lock_enabled,simulation,entry_trade_id,
-                     entry_status,broker_octype,order_origin,contract_tick,created_at,updated_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'external_order',?,?,?)''',
+                     entry_status,broker_octype,order_origin,contract_tick,created_at,updated_at,
+                     stop_atr_multiplier,target_atr_multiplier)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'external_order',?,?,?,?,?)''',
                     (row_id,service.code,record['code'],record['action'],record['quantity'],record['price'],
                      record['price_type'],record['order_type'],atr,enabled,enabled,enabled,int(service.simulation),
-                     identity,record['status'],record['octype'],tick,record['ordered_at'],stamp))
+                     identity,record['status'],record['octype'],tick,record['ordered_at'],stamp,
+                     atr_defaults['stop_atr_multiplier'],atr_defaults['target_atr_multiplier']))
                 conn.execute('INSERT INTO broker_order_identities VALUES (?,?,?,?,?,?,?)',
                     (row_id,identity,account,record['seqno'],record['entry_date'],stamp,record['ordno']))
                 audit(conn, row_id, 'app_order_adopted', stamp, broker_order=record)
@@ -239,7 +242,7 @@ def synchronize(service, trades, positions, actual, kwargs):
                     updates['profit_lock_started_at'] = stamp
                 if not row['levels_customized'] and (row['atr'] > 0 or atr > 0):
                     risk_atr = row['atr'] or atr
-                    stop,target = stop_target_prices(record['action'],average,risk_atr)
+                    stop,target = order_stop_target_prices(row,entry_price=average,atr=risk_atr)
                     updates.update(atr=risk_atr,stop_price=align_tick(stop,row['contract_tick']),
                                    target_price=align_tick(target,row['contract_tick']),auto_exit=1)
                 # A mixed Auto order may contain both covering and new fills.
@@ -288,7 +291,7 @@ def synchronize(service, trades, positions, actual, kwargs):
                 (service.code,int(service.simulation))).fetchall():
                 if saved['avg_fill_price'] is None:
                     continue
-                stop,target=stop_target_prices(saved['action'],saved['avg_fill_price'],atr)
+                stop,target=order_stop_target_prices(dict(saved),atr=atr)
                 stop,target=align_tick(stop,saved['contract_tick']),align_tick(target,saved['contract_tick'])
                 if saved['stop_price'] is not None:
                     stop=max(stop,saved['stop_price']) if saved['action']=='Buy' else min(stop,saved['stop_price'])

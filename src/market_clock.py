@@ -5,26 +5,26 @@ Every timestamp in tmf.db is a naive Taipei stamp, and the session boundaries
 *computer's* local time, so on a laptop in Japan (UTC+9) the monitor thought the
 day session ended at 12:45 and the dashboard showed every bar an hour stale.
 
-``now()`` is UTC plus ``utc_offset_hours`` from ``config/alerts.json`` (the one
+``now()`` is UTC plus ``utc_offset_hours`` from ``config/alerts.ini`` (the one
 monitor config file; default 8, Taiwan) -- the same answer wherever the machine
 is.  Read once at import, so a change needs a restart.
 """
 
 from __future__ import annotations
 
-import json
+from config_io import read_config
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 
-SETTINGS_PATH = Path(__file__).resolve().parent.parent / "config" / "alerts.json"
+SETTINGS_PATH = Path(__file__).resolve().parent.parent / "config" / "alerts.ini"
 DEFAULT_UTC_OFFSET_HOURS = 8.0
 
 
 def _load_offset(path: Path = SETTINGS_PATH) -> float:
     try:
-        value = json.loads(path.read_text(encoding="utf-8")).get("utc_offset_hours")
+        value = read_config(path).get("utc_offset_hours")
     except (OSError, ValueError, AttributeError):
         return DEFAULT_UTC_OFFSET_HOURS
     return DEFAULT_UTC_OFFSET_HOURS if value is None else float(value)

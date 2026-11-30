@@ -1,7 +1,7 @@
 # 行情回補、即時擷取與 monitor 統整（2026-11-01 更新）
 
 
-模式改由 `config/runtime.json` 控制（預設 Mock），不接受模式命令列參數。整體啟動與設定以 [runtime_and_dashboard.md](runtime_and_dashboard.md) 為準；以下個別服務命令只會在設定為非 Mock 時連線。
+模式改由 `config/runtime.ini` 控制（預設 Mock），不接受模式命令列參數。整體啟動與設定以 [runtime_and_dashboard.md](runtime_and_dashboard.md) 為準；以下個別服務命令只會在設定為非 Mock 時連線。
 兩個 fetcher 各自持有一個 Shioaji session，可獨立執行、不建立交易服務、不送單。`kbar_fetcher.py` 專做歷史回補與核對，`tick_fetcher.py` 專做即時 tick、最新價及已收盤 1 分 K 候選。`monitor.py` 不登入券商，統整兩者資料並更新指標；Dashboard 與 trade 統一讀 monitor 寫出的 DB。獨立 trade 與 Dashboard 代理已實作，操作見 [independent_trade.md](independent_trade.md)。
 
 ## 啟動
@@ -14,9 +14,9 @@ conda run --no-capture-output -n tss python -X utf8 -u src/kbar_fetcher.py --cod
 conda run --no-capture-output -n tss python -X utf8 -u src/monitor.py --fetcher-db data/market_fetchers.db --db data/tmf.db
 ```
 
-兩者預設共用獨立的 `data/market_fetchers.db`，可用 `--db` 指定另一個測試 DB。模式由 `config/runtime.json` 設定；`simulation` 仍是**券商連線模式**，需要 `.env` 憑證，不是離線 Mock。正式模式須在 runtime 設定檔明確指定 `production`。
+兩者預設共用獨立的 `data/market_fetchers.db`，可用 `--db` 指定另一個測試 DB。模式由 `config/runtime.ini` 設定；`simulation` 仍是**券商連線模式**，需要 `.env` 憑證，不是離線 Mock。正式模式須在 runtime 設定檔明確指定 `production`。
 
-- `--config` 指定設定檔，預設 `config/market_services.json`。
+- `--config` 指定設定檔，預設 `config/market_services.ini`。
 - `--once` 做一輪生命週期後登出；tick 是非同步推送，一輪可能還沒有報價，不適合當成即時行情可用性的驗收。
 - K 線的 `--no-backfill` 只測試排程登入／登出，不訂閱即時行情，也不查歷史 API；分鐘彙整測試改由 tick 服務執行。
 - Tick 與 K 線均支援多個 `--codes`；K 線在同一 session 內依合約維護獨立回補游標。連續合約報價的實際 underlying code 會映射回所設定代碼。

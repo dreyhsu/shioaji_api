@@ -22,17 +22,18 @@ import uuid
 
 import pandas as pd
 import market_clock
+from config_io import read_config
 from connection_recovery import RecoveryPolicy
 from file_lease import FileLease, LeaseUnavailable
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG = ROOT / "config" / "market_health.json"
+DEFAULT_CONFIG = ROOT / "config" / "market_health.ini"
 IS_WINDOWS = sys.platform == "win32"
 
 
 @dataclass(frozen=True)
 class HealthSettings:
-    calendar_path: str = str(ROOT / "config" / "market_calendar.json")
+    calendar_path: str = str(ROOT / "config" / "market_calendar.ini")
     bar_lag_seconds: float = 180
     tick_stale_seconds: float = 10
     tick_recovery_seconds: float = 60
@@ -75,7 +76,7 @@ def load_settings(path=DEFAULT_CONFIG):
     path = Path(path)
     if not path.exists():
         return HealthSettings()
-    values = json.loads(path.read_text(encoding="utf-8-sig"))
+    values = read_config(path)
     if not isinstance(values, dict) or set(values) - {item.name for item in fields(HealthSettings)}:
         raise ValueError(f"invalid market health settings: {path}")
     if "calendar_path" in values:
@@ -140,7 +141,7 @@ class SessionCalendar:
     @classmethod
     def load(cls, path):
         try:
-            return cls(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+            return cls(read_config(path))
         except (OSError, ValueError, KeyError, TypeError) as error:
             result = cls()
             result.error = f"calendar unavailable: {type(error).__name__}"

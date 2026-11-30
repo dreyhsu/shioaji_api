@@ -1,0 +1,611 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>十五分綠K高點下降與實體增長</title><style>body{font:16px/1.65 system-ui,"Microsoft JhengHei",sans-serif;color:#263344;background:#f4f6f8;margin:0}
+main{max-width:1200px;margin:auto;padding:28px}section{background:#fff;padding:22px;margin:20px 0;overflow:auto}
+h1,h2,h3{line-height:1.35}table{border-collapse:collapse;font-size:13px;white-space:nowrap;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid #dce0e5;text-align:right}th{background:#eef1f5}
+svg{width:100%;height:auto}a{color:#245f9d}.lead{font-size:20px}code{background:#eee;padding:2px 5px}</style><main>
+<h1>十五分K：全綠、高點下降、實體增長</h1>
+<p>2026-11-02 08:45:00 至 2026-11-28 05:00:00（終點不含）。每次1口微台，
+參考綠K低點停損、固定200點停利、60分鐘上限保留。不是放寬到22筆的版本。</p>
+<section><h2>比較</h2><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>組別</th>
+      <th>成本</th>
+      <th>筆數</th>
+      <th>勝</th>
+      <th>負</th>
+      <th>勝率百分比</th>
+      <th>淨損益元</th>
+      <th>平均每筆元</th>
+      <th>最大回撤元</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>舊版收盤下降控制</td>
+      <td>主測2點滑價</td>
+      <td>7</td>
+      <td>5</td>
+      <td>2</td>
+      <td>71.43</td>
+      <td>2,942.00</td>
+      <td>420.29</td>
+      <td>6,482.00</td>
+    </tr>
+    <tr>
+      <td>舊版收盤下降控制</td>
+      <td>壓力5點滑價</td>
+      <td>7</td>
+      <td>5</td>
+      <td>2</td>
+      <td>71.43</td>
+      <td>2,612.00</td>
+      <td>373.14</td>
+      <td>6,602.00</td>
+    </tr>
+    <tr>
+      <td>全綠且高點下降</td>
+      <td>主測2點滑價</td>
+      <td>6</td>
+      <td>4</td>
+      <td>2</td>
+      <td>66.67</td>
+      <td>1,020.00</td>
+      <td>170.00</td>
+      <td>6,482.00</td>
+    </tr>
+    <tr>
+      <td>全綠且高點下降</td>
+      <td>壓力5點滑價</td>
+      <td>6</td>
+      <td>4</td>
+      <td>2</td>
+      <td>66.67</td>
+      <td>720.00</td>
+      <td>120.00</td>
+      <td>6,602.00</td>
+    </tr>
+    <tr>
+      <td>全綠高點下降且實體逐根增長</td>
+      <td>主測2點滑價</td>
+      <td>1</td>
+      <td>1</td>
+      <td>0</td>
+      <td>100.00</td>
+      <td>1,054.00</td>
+      <td>1,054.00</td>
+      <td>1,670.00</td>
+    </tr>
+    <tr>
+      <td>全綠高點下降且實體逐根增長</td>
+      <td>壓力5點滑價</td>
+      <td>1</td>
+      <td>1</td>
+      <td>0</td>
+      <td>100.00</td>
+      <td>994.00</td>
+      <td>994.00</td>
+      <td>1,670.00</td>
+    </tr>
+  </tbody>
+</table>
+<p>最大回撤是累計策略清算權益從高點到低點，不是單筆虧損。零交易的勝率留空，不能當成0%或100%。</p></section>
+<section><h2>本輪條件</h2><p>參考綠K開始前，最近3根已收定同時段十五分K都為綠K，且 H1&gt;H2&gt;H3；
+第一根開盤到第三根收盤下跌至少1.5倍事前十五分ATR(20)。</p>
+<p>實體 D=O−C，影線不算。D2&gt;D1與D3&gt;D2各1分。新背景主組只作加分記錄，
+另列強制2分組，不因事後看到結果就把加分改成必要條件。</p>
+<a href="protocol_snapshot.md">執行前定義</a> · <a href="settings_snapshot.ini">INI</a></section>
+<section><h2>所有原始突破訊號的十五分檢查</h2><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>entry_at</th>
+      <th>reference_at</th>
+      <th>all_green</th>
+      <th>lower_highs</th>
+      <th>lower_closes</th>
+      <th>decline_atr</th>
+      <th>b1_body</th>
+      <th>b2_body</th>
+      <th>b3_body</th>
+      <th>body_growth_steps</th>
+      <th>green_high_pass</th>
+      <th>green_high_growing_pass</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>2026-11-03 04:00:00</td>
+      <td>2026-11-03 03:45:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>1.22</td>
+      <td>28.00</td>
+      <td>28.00</td>
+      <td>113.00</td>
+      <td>1.00</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-04 04:20:00</td>
+      <td>2026-11-04 03:50:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>0.86</td>
+      <td>48.00</td>
+      <td>15.00</td>
+      <td>33.00</td>
+      <td>1.00</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-06 22:40:00</td>
+      <td>2026-11-06 22:30:00</td>
+      <td>False</td>
+      <td>False</td>
+      <td>False</td>
+      <td>-0.16</td>
+      <td>-59.00</td>
+      <td>33.00</td>
+      <td>-23.00</td>
+      <td>—</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-06 23:50:00</td>
+      <td>2026-11-06 23:25:00</td>
+      <td>False</td>
+      <td>False</td>
+      <td>True</td>
+      <td>0.67</td>
+      <td>-26.00</td>
+      <td>17.00</td>
+      <td>188.00</td>
+      <td>—</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-10 11:55:00</td>
+      <td>2026-11-10 11:35:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>1.53</td>
+      <td>169.00</td>
+      <td>95.00</td>
+      <td>60.00</td>
+      <td>0.00</td>
+      <td>True</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-10 19:00:00</td>
+      <td>2026-11-10 18:40:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>0.89</td>
+      <td>26.00</td>
+      <td>147.00</td>
+      <td>18.00</td>
+      <td>1.00</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-12 22:35:00</td>
+      <td>2026-11-12 22:20:00</td>
+      <td>False</td>
+      <td>False</td>
+      <td>True</td>
+      <td>2.39</td>
+      <td>-90.00</td>
+      <td>282.00</td>
+      <td>207.00</td>
+      <td>—</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-16 20:45:00</td>
+      <td>2026-11-16 20:20:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>1.79</td>
+      <td>92.00</td>
+      <td>75.00</td>
+      <td>207.00</td>
+      <td>1.00</td>
+      <td>True</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-18 00:00:00</td>
+      <td>2026-11-17 23:45:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>3.83</td>
+      <td>354.00</td>
+      <td>14.00</td>
+      <td>468.00</td>
+      <td>1.00</td>
+      <td>True</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-18 23:00:00</td>
+      <td>2026-11-18 22:40:00</td>
+      <td>False</td>
+      <td>True</td>
+      <td>False</td>
+      <td>0.58</td>
+      <td>28.00</td>
+      <td>86.00</td>
+      <td>-2.00</td>
+      <td>—</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-19 10:15:00</td>
+      <td>2026-11-19 10:00:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>2.91</td>
+      <td>430.00</td>
+      <td>125.00</td>
+      <td>172.00</td>
+      <td>1.00</td>
+      <td>True</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-23 18:10:00</td>
+      <td>2026-11-23 17:50:00</td>
+      <td>False</td>
+      <td>False</td>
+      <td>True</td>
+      <td>0.15</td>
+      <td>-287.00</td>
+      <td>132.00</td>
+      <td>198.00</td>
+      <td>—</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-23 21:05:00</td>
+      <td>2026-11-23 20:45:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>1.31</td>
+      <td>78.00</td>
+      <td>47.00</td>
+      <td>195.00</td>
+      <td>1.00</td>
+      <td>False</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-24 19:45:00</td>
+      <td>2026-11-24 19:10:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>1.65</td>
+      <td>124.00</td>
+      <td>117.00</td>
+      <td>73.00</td>
+      <td>0.00</td>
+      <td>True</td>
+      <td>False</td>
+    </tr>
+    <tr>
+      <td>2026-11-27 23:15:00</td>
+      <td>2026-11-27 22:45:00</td>
+      <td>True</td>
+      <td>True</td>
+      <td>True</td>
+      <td>3.30</td>
+      <td>32.00</td>
+      <td>109.00</td>
+      <td>309.00</td>
+      <td>2.00</td>
+      <td>True</td>
+      <td>True</td>
+    </tr>
+  </tbody>
+</table></section>
+<section><h2>新背景組內的增長分數</h2><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>增長分數</th>
+      <th>trades</th>
+      <th>wins</th>
+      <th>losses</th>
+      <th>breakeven</th>
+      <th>win_rate</th>
+      <th>win_rate_wilson_95</th>
+      <th>net_ntd</th>
+      <th>net_points</th>
+      <th>average_net_ntd</th>
+      <th>profit_factor</th>
+      <th>no_losing_trades</th>
+      <th>expectancy_r</th>
+      <th>maximum_drawdown_ntd</th>
+      <th>longest_losing_streak</th>
+      <th>slippage_ntd</th>
+      <th>commission_ntd</th>
+      <th>tax_ntd</th>
+      <th>exit_reasons</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>0</td>
+      <td>2</td>
+      <td>1</td>
+      <td>1</td>
+      <td>0</td>
+      <td>0.50</td>
+      <td>[0.09453120573423074, 0.9054687942657693]</td>
+      <td>556.00</td>
+      <td>55.60</td>
+      <td>278.00</td>
+      <td>2.19</td>
+      <td>False</td>
+      <td>0.08</td>
+      <td>None</td>
+      <td>1</td>
+      <td>80.00</td>
+      <td>80.00</td>
+      <td>34.00</td>
+      <td>{'time_limit': 2}</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>3</td>
+      <td>2</td>
+      <td>1</td>
+      <td>0</td>
+      <td>0.67</td>
+      <td>[0.2076596008020477, 0.9385080552796037]</td>
+      <td>-590.00</td>
+      <td>-59.00</td>
+      <td>-196.67</td>
+      <td>0.87</td>
+      <td>False</td>
+      <td>0.04</td>
+      <td>None</td>
+      <td>1</td>
+      <td>120.00</td>
+      <td>120.00</td>
+      <td>50.00</td>
+      <td>{'target': 2, 'stop': 1}</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>1</td>
+      <td>1</td>
+      <td>0</td>
+      <td>0</td>
+      <td>1.00</td>
+      <td>[0.20654931437723745, 1.0]</td>
+      <td>1,054.00</td>
+      <td>105.40</td>
+      <td>1,054.00</td>
+      <td>—</td>
+      <td>True</td>
+      <td>0.31</td>
+      <td>None</td>
+      <td>0</td>
+      <td>40.00</td>
+      <td>40.00</td>
+      <td>16.00</td>
+      <td>{'time_limit': 1}</td>
+    </tr>
+  </tbody>
+</table>
+<p>這是已執行交易的描述性分組，並非刪除其他交易後重新模擬的獨立策略。</p></section>
+<section><h2>逐筆十五分背景與五分進場圖</h2><ol><li><a href="green_high_trade_001.html">全綠且高點下降 2026-11-10 11:55:00，實體分數0，NT$1,022</a></li><li><a href="green_high_trade_002.html">全綠且高點下降 2026-11-16 20:45:00，實體分數1，NT$1,922</a></li><li><a href="green_high_trade_003.html">全綠且高點下降 2026-11-18 00:00:00，實體分數1，NT$1,924</a></li><li><a href="green_high_trade_004.html">全綠且高點下降 2026-11-19 10:15:00，實體分數1，NT$-4,436</a></li><li><a href="green_high_trade_005.html">全綠且高點下降 2026-11-24 19:45:00，實體分數0，NT$-466</a></li><li><a href="green_high_trade_006.html">全綠且高點下降 2026-11-27 23:15:00，實體分數2，NT$1,054</a></li><li><a href="green_high_growing_trade_001.html">全綠高點下降且實體逐根增長 2026-11-27 23:15:00，實體分數2，NT$1,054</a></li></ol></section>
+<section><h2>各組全部交易</h2><h3>舊版收盤下降控制</h3><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>reference_at</th>
+      <th>entry_at</th>
+      <th>entry_price</th>
+      <th>stop</th>
+      <th>target</th>
+      <th>exit_at</th>
+      <th>exit_reason</th>
+      <th>net_ntd</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>2026-11-10 11:35:00</td>
+      <td>2026-11-10 11:55:00</td>
+      <td>42,293.00</td>
+      <td>41,965.00</td>
+      <td>42,493.00</td>
+      <td>2026-11-10 12:55:00</td>
+      <td>time_limit</td>
+      <td>1,022.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-12 22:20:00</td>
+      <td>2026-11-12 22:35:00</td>
+      <td>42,898.00</td>
+      <td>42,380.00</td>
+      <td>43,098.00</td>
+      <td>2026-11-12 22:35:00</td>
+      <td>target</td>
+      <td>1,922.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-16 20:20:00</td>
+      <td>2026-11-16 20:45:00</td>
+      <td>41,040.00</td>
+      <td>40,605.00</td>
+      <td>41,240.00</td>
+      <td>2026-11-16 21:05:00</td>
+      <td>target</td>
+      <td>1,922.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-17 23:45:00</td>
+      <td>2026-11-18 00:00:00</td>
+      <td>39,478.00</td>
+      <td>39,201.00</td>
+      <td>39,678.00</td>
+      <td>2026-11-18 00:02:00</td>
+      <td>target</td>
+      <td>1,924.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-19 10:00:00</td>
+      <td>2026-11-19 10:15:00</td>
+      <td>39,387.00</td>
+      <td>38,951.00</td>
+      <td>39,587.00</td>
+      <td>2026-11-19 10:30:00</td>
+      <td>stop</td>
+      <td>-4,436.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-24 19:10:00</td>
+      <td>2026-11-24 19:45:00</td>
+      <td>39,727.00</td>
+      <td>39,414.00</td>
+      <td>39,927.00</td>
+      <td>2026-11-24 20:45:00</td>
+      <td>time_limit</td>
+      <td>-466.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-27 22:45:00</td>
+      <td>2026-11-27 23:15:00</td>
+      <td>38,864.00</td>
+      <td>38,521.00</td>
+      <td>39,064.00</td>
+      <td>2026-11-28 00:15:00</td>
+      <td>time_limit</td>
+      <td>1,054.00</td>
+    </tr>
+  </tbody>
+</table><h3>全綠且高點下降</h3><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>reference_at</th>
+      <th>entry_at</th>
+      <th>entry_price</th>
+      <th>stop</th>
+      <th>target</th>
+      <th>exit_at</th>
+      <th>exit_reason</th>
+      <th>net_ntd</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>2026-11-10 11:35:00</td>
+      <td>2026-11-10 11:55:00</td>
+      <td>42,293.00</td>
+      <td>41,965.00</td>
+      <td>42,493.00</td>
+      <td>2026-11-10 12:55:00</td>
+      <td>time_limit</td>
+      <td>1,022.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-16 20:20:00</td>
+      <td>2026-11-16 20:45:00</td>
+      <td>41,040.00</td>
+      <td>40,605.00</td>
+      <td>41,240.00</td>
+      <td>2026-11-16 21:05:00</td>
+      <td>target</td>
+      <td>1,922.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-17 23:45:00</td>
+      <td>2026-11-18 00:00:00</td>
+      <td>39,478.00</td>
+      <td>39,201.00</td>
+      <td>39,678.00</td>
+      <td>2026-11-18 00:02:00</td>
+      <td>target</td>
+      <td>1,924.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-19 10:00:00</td>
+      <td>2026-11-19 10:15:00</td>
+      <td>39,387.00</td>
+      <td>38,951.00</td>
+      <td>39,587.00</td>
+      <td>2026-11-19 10:30:00</td>
+      <td>stop</td>
+      <td>-4,436.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-24 19:10:00</td>
+      <td>2026-11-24 19:45:00</td>
+      <td>39,727.00</td>
+      <td>39,414.00</td>
+      <td>39,927.00</td>
+      <td>2026-11-24 20:45:00</td>
+      <td>time_limit</td>
+      <td>-466.00</td>
+    </tr>
+    <tr>
+      <td>2026-11-27 22:45:00</td>
+      <td>2026-11-27 23:15:00</td>
+      <td>38,864.00</td>
+      <td>38,521.00</td>
+      <td>39,064.00</td>
+      <td>2026-11-28 00:15:00</td>
+      <td>time_limit</td>
+      <td>1,054.00</td>
+    </tr>
+  </tbody>
+</table><h3>全綠高點下降且實體逐根增長</h3><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>reference_at</th>
+      <th>entry_at</th>
+      <th>entry_price</th>
+      <th>stop</th>
+      <th>target</th>
+      <th>exit_at</th>
+      <th>exit_reason</th>
+      <th>net_ntd</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>2026-11-27 22:45:00</td>
+      <td>2026-11-27 23:15:00</td>
+      <td>38,864.00</td>
+      <td>38,521.00</td>
+      <td>39,064.00</td>
+      <td>2026-11-28 00:15:00</td>
+      <td>time_limit</td>
+      <td>1,054.00</td>
+    </tr>
+  </tbody>
+</table></section>
+<section><h2>限制</h2><p>已看過的十一月與11/27案例，不是獨立驗證。更精確的結構條件可能讓樣本更少，
+不能保證每月20筆。沒有新增參數搜尋、券商登入、正式送單或設定套用。</p>
+<a href="signal_observations.csv">十五分逐棒OHLC與實體</a> · <a href="comparison.csv">統計比較</a> ·
+<a href="trades_all_runs.csv">全部交易</a> · <a href="metrics.json">完整統計</a> ·
+<a href="manifest.json">來源雜湊</a></section></main></html>

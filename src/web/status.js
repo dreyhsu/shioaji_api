@@ -1,7 +1,5 @@
 'use strict';
-// Everything that renders /api/state: the header pills, the two side cards and
-// the three tables, kept separate from the chart rendering code so a new
-// /api/state field lands in one focused place.
+// Render /api/state header pills and optional side cards separately from charts.
 
 (function () {
   // Data is minute-granular, so anything beyond a couple of minutes means the
@@ -9,14 +7,6 @@
   const STALE_WARN_MIN = 3;
   const STALE_BAD_MIN = 10;
 
-  const PATTERN_LABEL = {
-    long_lower_tail: '長下影',
-    long_upper_tail: '長上影',
-    bullish_engulfing: '多頭吞噬',
-    bearish_engulfing: '空頭吞噬',
-    piercing_line: '貫穿線',
-    dark_cloud_cover: '烏雲罩頂',
-  };
   const STATE_LABEL = { fresh: '未觸發', holds: '已支撐', broken: '已突破' };
 
   const $ = (id) => document.getElementById(id);
@@ -111,67 +101,15 @@
       </div>`;
   }
 
-  function table(headers, rows) {
-    if (!rows.length) return '<div class="empty">尚無紀錄</div>';
-    const head = headers.map((h) => `<th>${h}</th>`).join('');
-    const body = rows.map((cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
-    return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
-  }
-
-  function renderVisits(visits) {
-    $('visits').innerHTML = table(
-      ['箱體', '進入', '離開', '分鐘', '箱內區間', '委託簿', '型態'],
-      visits.map((v) => [
-        `<span class="tag ${v.box_type}">#${v.box_id}</span>`,
-        clock(v.entry_minute_start),
-        v.is_open ? '<span class="tag open">進行中</span>' : clock(v.exit_minute_start),
-        num(v.minutes_in_box),
-        v.min_zone_pct === null ? '—' : `${(v.min_zone_pct * 100).toFixed(0)}~${(v.max_zone_pct * 100).toFixed(0)}%`,
-        num(v.orderbook_rows),
-        num(v.reversal_count),
-      ]),
-    );
-  }
-
-  function renderReversals(rows) {
-    $('reversals').innerHTML = table(
-      ['時間', '型態', '方向', '箱體', '箱內', '第幾分'],
-      rows.map((r) => [
-        clock(r.hour_start),
-        PATTERN_LABEL[r.pattern] || r.pattern,
-        `<span class="tag ${r.direction}">${r.direction === 'long' ? '做多' : '做空'}</span>`,
-        `<span class="tag ${r.box_type}">#${r.box_id}</span>`,
-        r.zone_pct === null ? '—' : `${(r.zone_pct * 100).toFixed(0)}%`,
-        num(r.minutes_into_bar),
-      ]),
-    );
-  }
-
-  function renderAlerts(rows) {
-    $('alerts').innerHTML = table(
-      ['時間', '類型', '箱體', '結果'],
-      rows.map((a) => [
-        clock(a.sent_at),
-        a.kind,
-        `<span class="tag ${a.box_type}">#${a.box_id ?? '—'}</span>`,
-        a.ok === 1 ? '已送出' : a.ok === 0 ? '失敗' : '待送',
-      ]),
-    );
-  }
-
   window.SNRStatus = {
     renderAll(state) {
       if (state.ready === false) {
         state = { ...state, last_price: null, hourly_atr: null, hourly_bars: 0,
-          last_minute_start: null, in_session: false, sides: { support: null, resistance: null },
-          recent_visits: [], recent_reversals: [], recent_alerts: [] };
+          last_minute_start: null, in_session: false, sides: { support: null, resistance: null } };
       }
       renderStatus(state);
       renderSide('support', state.sides.support, state.last_price);
       renderSide('resistance', state.sides.resistance, state.last_price);
-      renderVisits(state.recent_visits || []);
-      renderReversals(state.recent_reversals || []);
-      renderAlerts(state.recent_alerts || []);
       if (state.ready === false) setPill($('freshness'), state.message || '尚無資料', 'warn');
     },
     setFreshness(text, cls) {

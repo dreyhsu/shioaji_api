@@ -1,6 +1,5 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-rem Mode comes from config\runtime.json: mock, simulation, or production.
 rem Activate once so the shared launcher can handle shutdown directly.
 set "launcher_conda="
 set "launcher_exit="

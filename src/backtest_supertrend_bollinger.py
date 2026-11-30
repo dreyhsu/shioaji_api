@@ -719,7 +719,7 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--db', type=Path, default=ROOT / 'data/tmf.db')
     source.add_argument('--bars-csv', type=Path, help='Replay an exported input_bars.csv without opening SQLite')
-    parser.add_argument('--calendar', type=Path, default=ROOT / 'config/market_calendar.json')
+    parser.add_argument('--calendar', type=Path, default=ROOT / 'config/market_calendar.ini')
     parser.add_argument('--output', type=Path, default=ROOT / 'reports/supertrend_bollinger_20261101_20261120')
     for flag, default in [('start', '2026-11-01'), ('end', '2026-11-20'), ('warmup-start', '2026-10-01'),
                           ('development-end', '2026-11-06'), ('validation-end', '2026-11-13'),
@@ -732,7 +732,8 @@ def main(argv=None):
         settings.validate()
         frame = (normalize_bars(pd.read_csv(args.bars_csv, float_precision='round_trip'))
                  if args.bars_csv else read_snapshot(args.db, settings))
-        calendar = json.loads(args.calendar.read_text(encoding='utf-8'))
+        from config_io import read_config
+        calendar = read_config(args.calendar)
         result = analyze(frame, calendar, settings, args.output, str(args.bars_csv or args.db))
     except (DataIntegrityError, ValueError, FileNotFoundError) as exc:
         print(str(exc), file=sys.stderr)

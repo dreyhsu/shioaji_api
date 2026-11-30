@@ -13,6 +13,7 @@ import uuid
 import pandas as pd
 
 import db
+from config_io import loads_config
 import market_health as mh
 import session_bars as sb
 from profit_lock import ProfitLockPolicy
@@ -96,10 +97,14 @@ class PositionManager:
     def offline_book(self):
         return self.s.api_factory is not None and not callable(getattr(self.s._api,'list_position_detail',None))
 
-    def cores(self, *, include_closed=False):
+    def cores(self, *, include_closed=False, include_remaining=False):
         with db.read_session(self.s.db_path) as conn:
             suffix = (" AND (json_extract(document,'$.active')=1 OR id IN (SELECT id FROM core_positions "
                       "WHERE code=? AND simulation=? ORDER BY rowid DESC LIMIT 30)) ORDER BY rowid DESC") if include_closed else " AND json_extract(document,'$.active')=1 ORDER BY rowid"
+            if include_remaining and not include_closed:
+                suffix = (" AND (json_extract(document,'$.active')=1 OR "
+                          "COALESCE(json_extract(document,'$.filled_quantity'),0)>"
+                          "COALESCE(json_extract(document,'$.exit_filled_quantity'),0)) ORDER BY rowid")
             rows = conn.execute('SELECT document FROM core_positions WHERE code=? AND simulation=?' + suffix,
                                 self._scope()*2 if include_closed else self._scope()).fetchall()
         return [self._strategy(json.loads(r[0])) for r in rows]
@@ -164,9 +169,9 @@ class PositionManager:
 
     def policy(self):
         try:
-            raw = self.s.settings_path.read_text(encoding='utf-8')
+            raw = self.s.settings_path.read_text(encoding='utf-8-sig')
             if raw != self._policy_valid[0]:
-                config = json.loads(raw).get('core_position', {})
+                config = loads_config(raw, self.s.settings_path).get('core_position', {})
                 if not isinstance(config, dict):
                     raise ValueError('invalid core config')
                 if set(config)-{'profit_lock_trigger_points','profit_lock_giveback_ratio'}:
@@ -658,8 +663,8 @@ class PositionManager:
                     core['profit_lock_started_at']=core.get('profit_lock_started_at') or mh.iso(s._now())
                     if (not core.get('_core_position') and not core.get('levels_customized')
                             and core.get('avg_fill_price') and core.get('atr')):
-                        from trading import stop_target_prices,align_tick
-                        stop,target=stop_target_prices(core['action'],core['avg_fill_price'],core['atr'])
+                        from trading import order_stop_target_prices,align_tick
+                        stop,target=order_stop_target_prices(core)
                         tick=float(core.get('contract_tick') or 1)
                         core.update(stop_price=align_tick(stop,tick),target_price=None if core.get('curve_id') else align_tick(target,tick))
                 core['entry_trade_id']=source['entry_trade_id']
@@ -823,7 +828,7 @@ class PositionManager:
                 continue
             if (not row.get('_core_position') and not row.get('atr') and not row.get('levels_customized')
                     and row.get('avg_fill_price')):
-                from trading import stop_target_prices
+                from trading import order_stop_target_prices
                 with db.read_session(s.db_path) as conn:
                     revision=conn.execute('SELECT revision FROM market_data_versions WHERE code=?',(s.code,)).fetchone()
                 token=(revision[0] if revision else None,pd.Timestamp(s._now()).floor('min'))
@@ -836,7 +841,7 @@ class PositionManager:
                     self._wave_atr_cache=token,atr
                 atr=self._wave_atr_cache[1]
                 if atr is not None:
-                    stop,target=stop_target_prices(row['action'],row['avg_fill_price'],atr)
+                    stop,target=order_stop_target_prices(row,atr=atr)
                     direction=1 if row['action']=='Buy' else -1
                     for floor in (row.get('breakeven_price'),row.get('profit_lock_price'),row.get('stop_price')):
                         if floor is not None:

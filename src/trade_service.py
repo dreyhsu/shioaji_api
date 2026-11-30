@@ -901,17 +901,21 @@ class IndependentTradingService(TradingService):
             raise ValueError('此券商委託已存在本機歷史，請核對')
         row_id = str(uuid.uuid4())
         external_id = 'external-position:' + lot['evidence_key']
-        stop, target = (stop_target_prices(action, lot['price'], atr) if atr > 0 else (None, None))
+        atr_defaults = self.atr_settings()
+        stop, target = (stop_target_prices(action, lot['price'], atr, atr_defaults['stop_atr_multiplier'],
+            atr_defaults['target_atr_multiplier']) if atr > 0 else (None, None))
         stop = align_tick(stop, tick) if stop is not None else None
         target = align_tick(target, tick) if target is not None else None
         enabled = int(automatic)
         conn.execute('''INSERT INTO managed_orders
             (id,code,contract_code,action,quantity,filled_quantity,avg_fill_price,price,price_type,order_type,
              atr,auto_exit,breakeven_enabled,profit_lock_enabled,profit_lock_started_at,simulation,entry_trade_id,entry_status,broker_octype,
-             order_origin,levels_customized,contract_tick,created_at,updated_at,stop_price,target_price)
-            VALUES (?,?,?,?,?,?,?,0,'EXTERNAL','EXTERNAL',?,?,?,?,?,?,?,'Filled','New','external_position',?,?,?,?,?,?)''',
+             order_origin,levels_customized,contract_tick,created_at,updated_at,stop_price,target_price,
+             stop_atr_multiplier,target_atr_multiplier)
+            VALUES (?,?,?,?,?,?,?,0,'EXTERNAL','EXTERNAL',?,?,?,?,?,?,?,'Filled','New','external_position',?,?,?,?,?,?,?,?)''',
             (row_id,self.code,code,action,lot['quantity'],lot['quantity'],lot['price'],atr,enabled,enabled,enabled,
-             stamp if enabled else None,int(self.simulation),external_id,int(not automatic),tick,stamp,stamp,stop,target))
+             stamp if enabled else None,int(self.simulation),external_id,int(not automatic),tick,stamp,stamp,stop,target,
+             atr_defaults['stop_atr_multiplier'],atr_defaults['target_atr_multiplier']))
         conn.execute('INSERT INTO broker_order_identities (order_id,broker_trade_id,account_key,seqno,entry_date,ordno,updated_at) VALUES (?,?,?,?,?,?,?)',
             (row_id,external_id,key,'',lot['entry_date'],lot['ordno'],stamp))
         # Accounting provides a trading date only; do not invent entry time or SDK IDs.
@@ -1080,7 +1084,7 @@ class IndependentTradingService(TradingService):
         return curve_values(self, curve, [self._quotes[self.code]['at']])[0] is not None
 
     def snapshot(self):
-        orders = self.orders()
+        orders = self.orders(current_only=True)
         # Rendering history can take time on a revision change. Refresh quotes
         # afterwards and build all status freshness fields from that same view.
         self.load_quotes()

@@ -1,0 +1,19 @@
+{
+  "candidate_count": 12,
+  "references_and_confirmations_verified": 369,
+  "trade_fills_costs_and_nonoverlap_verified": 296,
+  "selection_verified": true,
+  "identical_replay_files": [
+    "settings_snapshot.ini",
+    "protocol_snapshot.md",
+    "manifest.json",
+    "metrics.json",
+    "comparison.csv",
+    "signal_observations.csv",
+    "trades_all_runs.csv",
+    "signal_decisions.csv",
+    "equity_all_runs.csv",
+    "fifteen_minute_features.csv",
+    "report.html"
+  ]
+}

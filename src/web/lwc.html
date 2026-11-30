@@ -100,14 +100,14 @@
           <select id="trade-position-role"><option value="swing">波段單</option><option value="core">底單 · 1h SuperTrend</option></select>
         </label>
         <div class="trade-field">停利方式
-          <select id="trade-curve"><option value="">固定 +2 ATR</option></select>
+          <select id="trade-curve"><option value="">固定 ATR 停利</option></select>
         </div>
         <div id="trade-preview" class="trade-preview">選擇商品並輸入價格以預覽停損停利</div>
         <button type="button" id="trade-submit" class="trade-submit" disabled>確認下單</button>
         <div id="trade-message" class="trade-message" role="status"></div>
       </div>
       <div id="curve-panel" role="tabpanel" aria-labelledby="curve-tab" hidden>
-        <p class="trade-muted entry-help">保存 1m／5m／15m／1h 直線或曲線後，統一等待相鄰已收盤 1 分 K 穿越，僅進場一次。波段單預設停損 0.5 倍、停利 2 倍 1h ATR；底單使用月份合約 1h SuperTrend 與專用回撤保本。進場線條不會自動套用為停利線條。啟用後若要變更設定，請先取消再重新啟用。</p>
+        <p class="trade-muted entry-help">保存 1m／5m／15m／1h 直線或曲線後，統一等待相鄰已收盤 1 分 K 穿越，僅進場一次。波段單依交易設定的 1h ATR 倍數計算停損／停利；底單使用月份合約 1h SuperTrend 與專用回撤保本。進場線條不會自動套用為停利線條。啟用後若要變更設定，請先取消再重新啟用。</p>
         <label class="trade-field">進場直線／曲線
           <select id="entry-curve"><option value="">先在 1m／5m／15m／1h 圖手動畫直線或曲線</option></select>
         </label>
@@ -124,7 +124,7 @@
         <label class="trade-field">口數
           <input id="entry-quantity" type="number" min="1" max="100" step="1" value="{{default_entry_quantity}}" inputmode="numeric">
         </label>
-        <div class="trade-preview">觸發後以市價 MKT / IOC 進場。波段單停損預設 0.5 倍、停利 2 倍進場 1h ATR；底單預設 1h SuperTrend 停損，達專用門檻後保護最高浮盈，無固定停利。成交後可編輯出場，自動保本依交易設定。</div>
+        <div class="trade-preview">觸發後以市價 MKT / IOC 進場。波段單依交易設定的進場 1h ATR 倍數計算停損／停利；底單預設 1h SuperTrend 停損，達專用門檻後保護最高浮盈，無固定停利。成交後可編輯出場，自動保本依交易設定。</div>
         <button id="entry-arm" class="trade-submit" type="button" disabled>啟用一次突破做多</button>
         <button id="entry-cancel" class="entry-cancel" type="button" disabled>取消等待進場</button>
         <div id="entry-message" class="trade-message" role="status"></div>
@@ -157,6 +157,10 @@
     <div class="chart-head">
       <div id="legend-series" class="legend"></div>
       <div class="chart-tools">
+        <label class="indicator-switch">
+          <input id="sr-boxes-toggle" type="checkbox" role="switch">
+          <span>15m 支撐／壓力箱</span>
+        </label>
         <label id="supertrend-ai-control" class="indicator-switch" hidden>
           <input id="supertrend-ai-toggle" type="checkbox" role="switch" checked>
           <span>15m SuperTrend AI</span>
@@ -195,31 +199,16 @@
     <div id="chart"><div id="curve-tooltip" class="curve-tooltip" role="tooltip" hidden></div><svg id="curve-draft-handles" aria-hidden="true"></svg></div>
   </section>
 
-  <section class="tables">
-    <article>
-      <h2>進行中 / 最近的箱體停留</h2>
-      <div id="visits" class="table-slot">—</div>
-    </article>
-    <article>
-      <h2>反轉型態</h2>
-      <div id="reversals" class="table-slot">—</div>
-    </article>
-    <article>
-      <h2>Telegram 通知</h2>
-      <div id="alerts" class="table-slot">—</div>
-    </article>
-  </section>
-
   <footer>
     <span id="chart-refresh-note">圖表設定載入中</span> · 交易保護狀態見上方
   </footer>
 
-  <script src="/static/status.js?v=market-current-7"></script>
-  <script src="/static/boxes_primitive.js?v=gap-2"></script>
+  <script src="/static/status.js?v=without-history-tables-1"></script>
+  <script src="/static/boxes_primitive.js?v=sr-toggle-1"></script>
   <script src="/static/pnl_primitive.js?v=pnl-hover-2"></script>
   <script src="/static/curve_hover.js?v=1"></script>
   <script src="/static/supertrend_primitive.js?v=ai-toggle-1"></script>
-  <script src="/static/lwc_app.js?v=supertrend-ai-1"></script>
+  <script src="/static/lwc_app.js?v=sr-toggle-1"></script>
   <script src="/static/latency.js?v=1"></script>
   <script src="/static/trading.js?v=broker-lots-2"></script>
   <script src="/static/mock_replay.js?v=curve-tabs-2"></script>

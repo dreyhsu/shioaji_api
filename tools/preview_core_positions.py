@@ -2,7 +2,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
-import json
 import sys
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -14,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 import dashboard
 from mock_runtime import MockRuntime
 from mock_config import MockConfig
+from config_io import dumps_config
 
 
 def forbidden(*args,**kwargs):
@@ -27,8 +27,8 @@ def main():
     shioaji.Shioaji=forbidden
     with TemporaryDirectory(prefix='shioaji-core-preview-') as folder:
         folder=Path(folder)
-        settings=folder/'trading.json'
-        settings.write_text(json.dumps({'auto_entry_enabled':True,'auto_exit_enabled':False,
+        settings=folder/'trading.ini'
+        settings.write_text(dumps_config({'auto_entry_enabled':True,'auto_exit_enabled':False,
             'core_position':{'profit_lock_trigger_points':1000,'profit_lock_giveback_ratio':.5}}),encoding='utf-8')
         runtime=MockRuntime(folder/'preview.db',settings_path=settings,config=MockConfig())
         service=runtime.service

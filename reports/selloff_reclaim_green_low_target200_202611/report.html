@@ -1,0 +1,256 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>原十五分跌勢版：綠K低點停損與200點停利</title><style>body{font:16px/1.65 system-ui,"Microsoft JhengHei",sans-serif;color:#263344;background:#f4f6f8;margin:0}
+main{max-width:1200px;margin:auto;padding:28px}section{background:#fff;padding:22px;margin:20px 0;overflow:auto}
+h1,h2,h3{line-height:1.35}table{border-collapse:collapse;font-size:13px;white-space:nowrap;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid #dce0e5;text-align:right}th{background:#eef1f5}
+svg{width:100%;height:auto}a{color:#245f9d}.lead{font-size:20px}code{background:#eee;padding:2px 5px}</style><main>
+<h1>原十五分跌勢版：綠K低點停損、200點停利</h1>
+<p>2026-11-02 08:45:00 至 2026-11-28 05:00:00（終點不含），每次1口微台。
+本次只改出場，保留原十五分跌勢組的進場；不加入長下影線、不採放寬到22筆版本。</p>
+<section><h2>比較</h2><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>組別</th>
+      <th>成本</th>
+      <th>筆數</th>
+      <th>勝</th>
+      <th>負</th>
+      <th>勝率百分比</th>
+      <th>淨損益元</th>
+      <th>平均每筆元</th>
+      <th>獲利因子</th>
+      <th>最大回撤元</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>原出場：區間低點減1、2R</td>
+      <td>主測2點滑價</td>
+      <td>7</td>
+      <td>5</td>
+      <td>2</td>
+      <td>71.43</td>
+      <td>4,252.00</td>
+      <td>607.43</td>
+      <td>1.77</td>
+      <td>9,862.00</td>
+    </tr>
+    <tr>
+      <td>原出場：區間低點減1、2R</td>
+      <td>壓力5點滑價</td>
+      <td>7</td>
+      <td>5</td>
+      <td>2</td>
+      <td>71.43</td>
+      <td>3,832.00</td>
+      <td>547.43</td>
+      <td>1.68</td>
+      <td>9,982.00</td>
+    </tr>
+    <tr>
+      <td>綠K低點、固定200點</td>
+      <td>主測2點滑價</td>
+      <td>7</td>
+      <td>5</td>
+      <td>2</td>
+      <td>71.43</td>
+      <td>2,942.00</td>
+      <td>420.29</td>
+      <td>1.60</td>
+      <td>6,482.00</td>
+    </tr>
+    <tr>
+      <td>綠K低點、固定200點</td>
+      <td>壓力5點滑價</td>
+      <td>7</td>
+      <td>5</td>
+      <td>2</td>
+      <td>71.43</td>
+      <td>2,612.00</td>
+      <td>373.14</td>
+      <td>1.52</td>
+      <td>6,602.00</td>
+    </tr>
+  </tbody>
+</table></section>
+<section><h2>固定規則</h2><p>停損直接取參考綠K對應的實際月份合約五分鐘最低價，不另減1點，
+不往後改取更低低點。停利為含進場滑價的成交價加200點。原60分鐘持有上限、時段結束前5分鐘平倉保留。</p>
+<p>同分鐘同碰停損、停利，先算停損；跳空另處理。主測單邊滑價2點，壓力5點，均含原手續費與估計稅。
+名目200點停利不等於扣成本後淨賺200點。</p>
+<a href="protocol_snapshot.md">執行前規則</a> · <a href="settings_snapshot.ini">INI快照</a></section>
+<section><h2>新規則全部交易</h2><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>trade_id</th>
+      <th>reference_at</th>
+      <th>entry_at</th>
+      <th>entry_price</th>
+      <th>stop</th>
+      <th>target</th>
+      <th>risk_points</th>
+      <th>exit_at</th>
+      <th>exit_reason</th>
+      <th>exit_price</th>
+      <th>net_ntd</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>2026-11-10 11:35:00</td>
+      <td>2026-11-10 11:55:00</td>
+      <td>42,293.00</td>
+      <td>41,965.00</td>
+      <td>42,493.00</td>
+      <td>328.00</td>
+      <td>2026-11-10 12:55:00</td>
+      <td>time_limit</td>
+      <td>42,401.00</td>
+      <td>1,022.00</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>2026-11-12 22:20:00</td>
+      <td>2026-11-12 22:35:00</td>
+      <td>42,898.00</td>
+      <td>42,380.00</td>
+      <td>43,098.00</td>
+      <td>518.00</td>
+      <td>2026-11-12 22:35:00</td>
+      <td>target</td>
+      <td>43,096.00</td>
+      <td>1,922.00</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>2026-11-16 20:20:00</td>
+      <td>2026-11-16 20:45:00</td>
+      <td>41,040.00</td>
+      <td>40,605.00</td>
+      <td>41,240.00</td>
+      <td>435.00</td>
+      <td>2026-11-16 21:05:00</td>
+      <td>target</td>
+      <td>41,238.00</td>
+      <td>1,922.00</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>2026-11-17 23:45:00</td>
+      <td>2026-11-18 00:00:00</td>
+      <td>39,478.00</td>
+      <td>39,201.00</td>
+      <td>39,678.00</td>
+      <td>277.00</td>
+      <td>2026-11-18 00:02:00</td>
+      <td>target</td>
+      <td>39,676.00</td>
+      <td>1,924.00</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>2026-11-19 10:00:00</td>
+      <td>2026-11-19 10:15:00</td>
+      <td>39,387.00</td>
+      <td>38,951.00</td>
+      <td>39,587.00</td>
+      <td>436.00</td>
+      <td>2026-11-19 10:30:00</td>
+      <td>stop</td>
+      <td>38,949.00</td>
+      <td>-4,436.00</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>2026-11-24 19:10:00</td>
+      <td>2026-11-24 19:45:00</td>
+      <td>39,727.00</td>
+      <td>39,414.00</td>
+      <td>39,927.00</td>
+      <td>313.00</td>
+      <td>2026-11-24 20:45:00</td>
+      <td>time_limit</td>
+      <td>39,686.00</td>
+      <td>-466.00</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>2026-11-27 22:45:00</td>
+      <td>2026-11-27 23:15:00</td>
+      <td>38,864.00</td>
+      <td>38,521.00</td>
+      <td>39,064.00</td>
+      <td>343.00</td>
+      <td>2026-11-28 00:15:00</td>
+      <td>time_limit</td>
+      <td>38,975.00</td>
+      <td>1,054.00</td>
+    </tr>
+  </tbody>
+</table><ol><li><a href="trade_001.html">2026-11-10 11:55:00 time_limit NT$1,022</a></li><li><a href="trade_002.html">2026-11-12 22:35:00 target NT$1,922</a></li><li><a href="trade_003.html">2026-11-16 20:45:00 target NT$1,922</a></li><li><a href="trade_004.html">2026-11-18 00:00:00 target NT$1,924</a></li><li><a href="trade_005.html">2026-11-19 10:15:00 stop NT$-4,436</a></li><li><a href="trade_006.html">2026-11-24 19:45:00 time_limit NT$-466</a></li><li><a href="trade_007.html">2026-11-27 23:15:00 time_limit NT$1,054</a></li></ol></section>
+<section><h2>出場原因</h2><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>組別</th>
+      <th>出場原因</th>
+      <th>筆數</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>legacy</td>
+      <td>time_limit</td>
+      <td>6</td>
+    </tr>
+    <tr>
+      <td>legacy</td>
+      <td>stop</td>
+      <td>1</td>
+    </tr>
+    <tr>
+      <td>fixed</td>
+      <td>time_limit</td>
+      <td>3</td>
+    </tr>
+    <tr>
+      <td>fixed</td>
+      <td>target</td>
+      <td>3</td>
+    </tr>
+    <tr>
+      <td>fixed</td>
+      <td>stop</td>
+      <td>1</td>
+    </tr>
+  </tbody>
+</table><h2>11/27之前</h2><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>組別</th>
+      <th>筆數</th>
+      <th>勝</th>
+      <th>負</th>
+      <th>淨損益元</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>legacy</td>
+      <td>6</td>
+      <td>4</td>
+      <td>2</td>
+      <td>3,198.00</td>
+    </tr>
+    <tr>
+      <td>fixed</td>
+      <td>6</td>
+      <td>4</td>
+      <td>2</td>
+      <td>1,888.00</td>
+    </tr>
+  </tbody>
+</table></section>
+<section><h2>限制與重現</h2><p>十一月已參與多次條件設計，這是樣本內探索性比較，非獨立驗證。
+同一批進場訊號最多仍是原有機會，出場變更不保證增加至每月20筆。沒有券商登入、正式送單或設定套用。</p>
+<a href="trades_all_runs.csv">全部交易</a> · <a href="comparison.csv">比較</a> · <a href="signals.csv">原進場訊號</a> ·
+<a href="metrics.json">完整統計</a> · <a href="manifest.json">來源雜湊</a></section></main></html>

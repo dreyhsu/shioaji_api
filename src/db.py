@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS managed_orders (
   price_type TEXT NOT NULL,
   order_type TEXT NOT NULL,
   atr REAL NOT NULL,
+  stop_atr_multiplier REAL NOT NULL DEFAULT 0.5,
+  target_atr_multiplier REAL NOT NULL DEFAULT 2.0,
   stop_price REAL,
   target_price REAL,
   curve_id INTEGER,
@@ -357,6 +359,8 @@ def connect(path: Path | str = DEFAULT_DB_PATH, *, timeout: float = 30.0) -> sql
 # Columns added after the first release.  sqlite has no "ADD COLUMN IF NOT
 # EXISTS", so each one is applied only when missing.
 MIGRATIONS: tuple[tuple[str, str, str], ...] = (
+    ('managed_orders', 'stop_atr_multiplier', 'ALTER TABLE managed_orders ADD COLUMN stop_atr_multiplier REAL NOT NULL DEFAULT 0.5'),
+    ('managed_orders', 'target_atr_multiplier', 'ALTER TABLE managed_orders ADD COLUMN target_atr_multiplier REAL NOT NULL DEFAULT 2.0'),
     ('curve_entries', 'position_role', "ALTER TABLE curve_entries ADD COLUMN position_role TEXT NOT NULL DEFAULT 'swing'"),
     ("broker_order_identities", "ordno", "ALTER TABLE broker_order_identities ADD COLUMN ordno TEXT NOT NULL DEFAULT ''"),
     ("managed_orders", "broker_octype", "ALTER TABLE managed_orders ADD COLUMN broker_octype TEXT"),

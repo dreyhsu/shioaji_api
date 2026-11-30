@@ -14,9 +14,9 @@ macOS launchd 操作方式見[行情故障恢復操作手冊](doc/market_connect
 
 ## 模式與整體啟動
 
-執行模式只從 [`config/runtime.json`](config/runtime.json) 讀取，預設 `mock`；`--mock`／`--mode` 已移除。修改後需重新啟動。macOS 用 `./start_all.sh` 或雙擊 `start_all.command`；Windows 可在 conda `tss` 執行 `python src/service_launcher.py`。啟動順序、停止方式與日誌見[一鍵啟動說明](doc/runtime_and_dashboard.md)。
+執行模式只從 [`config/runtime.ini`](config/runtime.ini) 讀取，預設 `mock`；`--mock`／`--mode` 已移除。修改後需重新啟動。macOS 用 `./start_all.sh` 或雙擊 `start_all.command`；Windows 可在 conda `tss` 執行 `python src/service_launcher.py`。啟動順序、停止方式與日誌見[一鍵啟動說明](doc/runtime_and_dashboard.md)。
 
-Dashboard 設定在 [`config/dashboard.json`](config/dashboard.json)：預設 `1h`、30 天、初始 120 根、每 60 秒刷新。1h 圖優先使用 monitor 的已驗證衍生資料；滑鼠停在已保存曲線旁可查看名稱、週期與 ID。
+Dashboard 設定在 [`config/dashboard.ini`](config/dashboard.ini)：預設 `1h`、30 天、初始 120 根、每 60 秒刷新。1h 圖優先使用 monitor 的已驗證衍生資料；滑鼠停在已保存曲線旁可查看名稱、週期與 ID。
 
 ## 離線 Mock API：V 型行情測試
 
@@ -24,17 +24,17 @@ Dashboard 設定在 [`config/dashboard.json`](config/dashboard.json)：預設 `1
 ./start_all.sh
 ```
 
-預設 `config/runtime.json` 的 `mode` 為 `mock`，也可雙擊 `start_all.command`。啟動後自動開啟 [Mock Dashboard](http://127.0.0.1:8765)。不需啟動 `monitor.py`，不讀券商帳密；
+預設 `config/runtime.ini` 的 `mode` 為 `mock`，也可雙擊 `start_all.command`。啟動後自動開啟 [Mock Dashboard](http://127.0.0.1:8765)。不需啟動 `monitor.py`，不讀券商帳密；
 每次啟動建立新的暫存資料庫，不使用 `data/tmf.db`。畫面顯示「離線 Mock API」，
 與 Shioaji 的券商模擬環境是不同模式。
 
 情境為 **60 小時下跌 → 8 小時 V 型反彈 → 2 小時回檔**（按有效交易分鐘計）。
-目前 `config/mock.json` 設為 `replay.start_bar: 3500`，初始預載 **3500/4200 根**；可改成 `0` 從空圖開始。播放速度依 `replay.interval_seconds`（目前 0.1 秒推進
+目前 `config/mock.ini` 設為 `[replay]` 的 `start_bar = 3500`，初始預載 **3500/4200 根**；可改成 `0` 從空圖開始。播放速度依 `replay.interval_seconds`（目前 0.1 秒推進
 1 分鐘），也可按 +1 / +10 / +60 分鐘。未推進的資料不參與指標與策略。
 
-Mock 的可調參數集中在 [`config/mock.json`](config/mock.json)，**修改後需重新啟動 Mock Dashboard**。
+Mock 的可調參數集中在 [`config/mock.ini`](config/mock.ini)，**修改後需重新啟動 Mock Dashboard**。
 啟動時載入並驗證；缺少的欄位沿用預設值，未知欄位、錯誤型別或不合法數值會顯示錯誤。
-JSON 內每個參數旁的 `_comment_參數名稱` 是中文說明；`_comment` 與 `_comment_` 開頭的欄位會在讀取時忽略，可自由修改說明文字。
+INI 內每個參數旁以 `;` 開頭的是中文註解，可自由調整說明文字。格式、清單寫法與舊程序切換方式見 [INI 設定說明](doc/configuration_ini.md)。
 
 | 設定區塊 | 參數 | 用途（預設值） |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ stop 可獨立修改。取消曲線時帶出成交均價 ±2 倍進場 ATR，可
 Mock 只替換行情來源、時鐘與委託撮合，提供播放／暫停／快轉及重設；所有模式的
 突破進場、一次觸發、ATR、固定停損停利、曲線出場與操作介面都使用相同交易服務。
 
-非 Mock 在 `config/runtime.json` 設 `mode: "simulation"` 連券商模擬環境，`"production"` 為正式環境。
+非 Mock 在 `config/runtime.ini` 設 `mode = simulation` 連券商模擬環境，`"production"` 為正式環境。
 需由 `monitor.py` 持續寫入相同資料庫的已收盤 1 分 K，Dashboard 負責交易監控。
 例如在兩個終端機分別執行（先設定好 `.env` 與必要帳戶權限）：
 
@@ -155,7 +155,7 @@ conda run --no-capture-output -n tss python src/dashboard.py --code TMFR1 --port
 分批成交時，每次累計成交口數增加會再通知一次；未成交、取消未成交委託與重複同步不發送。
 通知在背景發送，傳送失敗不影響送單或停損停利監控，結果記錄於 `telegram_alerts`（`kind = entry_fill`），
 同一筆委託的相同累計口數不會因重新啟動而重複發送。離線 Mock 模式停用實際通知。
-沿用 `.env` 的 Telegram 帳密及 `config/alerts.json` 的 `telegram_enabled` 總開關；
+沿用 `.env` 的 Telegram 帳密及 `config/alerts.ini` 的 `telegram_enabled` 總開關；
 關閉期間的成交不補發。`monitor.py --no-telegram` 僅關閉該行情監控程序的通知，
 Dashboard 的進場通知仍由上述總開關控制。
 
@@ -163,7 +163,7 @@ Dashboard 的進場通知仍由上述總開關控制。
 要更改須取消後重新啟用；卡片共用區持續顯示實際等待的合約、曲線、方向與口數。
 `POST /api/trading/curve-entry` 接受 `action: "Buy" | "Sell"`（省略時為 `Buy`），狀態回傳包含 `action`；既有資料庫升級後的舊進場條件沿用 `Buy`。
 
-`config/trading.json` 的交易設定在全部模式即時讀取（修改後不需重啟）：
+`config/trading.ini` 的交易設定在全部模式即時讀取（修改後不需重啟）：
 
 | 設定 | 行為 |
 | --- | --- |
@@ -204,7 +204,7 @@ conda run --no-capture-output -n tss python tools/test_mock_flows.py
 | `curve-entry-stop` | 向上突破曲線後自動買入，固定停損為成交價 −2 倍進場 ATR；短暫反彈後回檔，觸及停損以 `stop` 原因賣出平倉，部位歸零且不重複下單 |
 
 不需先啟動 Dashboard。測試透過 FastAPI 的記憶體內測試用戶端使用相同 Mock API 與交易服務，
-每個流程使用獨立暫存資料庫與固定行情；不讀取 `config/mock.json`，也不操作目前開啟的回放。
+每個流程使用獨立暫存資料庫與固定行情；不讀取 `config/mock.ini`，也不操作目前開啟的回放。
 回放直接逐分鐘推進，不必等待 `interval_seconds`。這些測試涵蓋 API 與交易流程；瀏覽器畫線手勢不在此腳本範圍內。
 
 可單獨執行一個流程，或另存 JSON 報告：
@@ -305,7 +305,7 @@ outside ──1分K 進入箱體──▶ inside ──1分K 離開箱體──�
   箱體又彈走也算，那正是最值得留委託簿紀錄的時刻。
 - **箱體選擇**：每側取最新且 `state != 'broken'` 的那一個（Pine 本身每側也只維護一個）。
 - **小時反轉型態是加料不是閘門**：只在 `inside` 期間偵測，命中時標記該筆委託簿（只記錄，不發通知）。
-- **Telegram 通知**由 `config/alerts.json` 的規則決定，見下節。
+- **Telegram 通知**由 `config/alerts.ini` 的規則決定，見下節。
 
 ### 為什麼預設 `--exit-buffer-atr 0.1`
 
@@ -337,17 +337,17 @@ Esc 取消。都在 **bar index 空間**計算（跨盤別空檔不會彎折）�
 
 ---
 
-## Telegram 通知規則（`config/alerts.json`）
+## Telegram 通知規則（`config/alerts.ini`）
 
 所有可調參數都在這一個檔案：通知規則與時區（`utc_offset_hours`，見下節）。
 
 `monitor.py` 每分鐘用 **最新 1 分 K 收盤** 檢查下列規則。檔案存檔後下一輪就生效，不必重啟；
-JSON 格式錯誤時沿用上一次的設定並在 log 警告。
+INI 格式錯誤時沿用上一次的設定並在 log 警告。
 
-全域開關 `telegram_enabled` 控制所有 Telegram 通知（預設 `true`）。在 `config/alerts.json`
+全域開關 `telegram_enabled` 控制所有 Telegram 通知（預設 `true`）。在 `config/alerts.ini`
 將它設為 `false` 即可暫停通知，改回 `true` 即可恢復，下一輪生效，不必重啟。
 暫停期間仍持續收集行情、記錄委託簿與偵測型態，但不新增通知紀錄，也不消耗冷卻時間或每條線的一次性通知。
-恢復後只檢查當下最新的 1 分 K，不補發暫停期間的通知。請使用 JSON 布林值 `true` / `false`，不要加引號。
+恢復後只檢查當下最新的 1 分 K，不補發暫停期間的通知。請使用 布林值 `true` / `false`，不要加引號。
 `monitor.py` 啟動時若使用 `--no-telegram`，即使設定為 `true`，該程序仍不會發送；需移除此旗標並重啟才能恢復發送。
 Dashboard 的進場成交通知也遵守 `telegram_enabled`，詳見上方交易操作說明。
 
@@ -364,13 +364,13 @@ Dashboard 的進場成交通知也遵守 `telegram_enabled`，詳見上方交易
 | `trendline_break_above_down` | 收盤突破**下降**的線（**每條線只通知一次**） | `buffer_points` |
 | `session_open_supertrend` | 1h ST 空頭下向上跳空後，1m 收盤跌破開盤價；多頭下向下跳空後漲破開盤價。日／夜盤各自最多一筆提醒，ST 翻向取消 | `enabled`；沿用總開關，不使用全域冷卻時間 |
 
-* 每條規則都有 `enabled`；趨勢線規則另有 `kinds`（`["curve", "line"]`，只要曲線就填 `["curve"]`）。
+* 每條規則都有 `enabled`；趨勢線規則另有 `kinds` 縮排清單，每行填 `curve` 或 `line`；只要曲線時保留 `curve` 一行。
 * 冷卻時間 `cooldown_minutes`（預設 10）以「規則 × 箱體／線」計算，以觸發的那根 1 分 K 時間為準，
   重啟後仍有效；個別規則可再寫自己的 `cooldown_minutes` 覆蓋。
 * 線的值與斜率取在最新一根小時棒（通常是正在形成的那根），與圖上畫出來的一致；過了終點沿切線延伸。
 * `--alerts-config` 可指定別的檔案。
 
-## 時區（同一個 `config/alerts.json` 的 `utc_offset_hours`）
+## 時區（同一個 `config/alerts.ini` 的 `utc_offset_hours`）
 
 DB 與盤別時段都是台北時間。程式裡的「現在」一律用 **UTC + `utc_offset_hours`**（預設 8），
 不看電腦本身的時區，所以人在日本（UTC+9）也不必改；只有在盤別判斷、落後分鐘或通知時間
@@ -441,8 +441,8 @@ DB 與盤別時段都是台北時間。程式裡的「現在」一律用 **UTC +
 | `src/patterns.py` | 小時 K 棒反轉型態 |
 | `src/orderbook.py` | 五檔訂閱、環形緩衝、降頻、歷史 tick 轉換 |
 | `src/trendline.py` | 手畫趨勢線／Bézier 曲線：bar-index 計算、向右延伸 |
-| `src/alert_rules.py` | Telegram 通知規則判斷與 `config/alerts.json` 載入 |
-| `src/market_clock.py` | 市場時鐘（UTC + `config/alerts.json` 的 `utc_offset_hours`） |
+| `src/alert_rules.py` | Telegram 通知規則判斷與 `config/alerts.ini` 載入 |
+| `src/market_clock.py` | 市場時鐘（UTC + `config/alerts.ini` 的 `utc_offset_hours`） |
 | `src/telegram_notify.py` | 通知格式與發送 |
 | `src/monitor.py` | 每分鐘主迴圈（寫 DB、發通知） |
 | `src/dashboard.py` + `src/web/` | 行情圖表與期貨下單介面；圖表用 lightweight-charts |
@@ -455,7 +455,7 @@ DB 與盤別時段都是台北時間。程式裡的「現在」一律用 **UTC +
 
 行情 session 恢復、逐合約 tick 健康、獨立告警與部署步驟見
 [行情故障恢復操作手冊](doc/market_connection_recovery.md)。正式啟用前需設定已核對的
-`config/market_calendar.json`；缺少日曆或回補未完成時暫停新倉與曲線功能，固定保護仍需新鮮 tick
+`config/market_calendar.ini`；缺少日曆或回補未完成時暫停新倉與曲線功能，固定保護仍需新鮮 tick
 及可核對的券商狀態。交易端完整重新登入預設關閉，待模擬驗證跨程序影響後再開啟。
 
 ### 儀表板路由
@@ -469,9 +469,9 @@ DB 與盤別時段都是台北時間。程式裡的「現在」一律用 **UTC +
 | `/api/state` | 現價、落後分鐘、兩側箱體、近期停留／型態／通知 |
 | `/api/trading/*` | Shioaji 合約、委託、保證金、即時出場監控 |
 
-下單介面使用 `config/runtime.json` 的 `mode` 決定離線 Mock、券商模擬或正式環境，頁面會顯示目前模式；正式下單需設定 `SHIOAJI_CA_PATH`、`SHIOAJI_CA_PASSWD`、`SHIOAJI_PERSON_ID`。新倉送出前會顯示確認摘要。`config/trading.json` 的 `auto_exit_enabled` 預設為 `true`；設為 `false` 時停損／停利觸發只提醒，不會自動送平倉單。
+下單介面使用 `config/runtime.ini` 的 `mode` 決定離線 Mock、券商模擬或正式環境，頁面會顯示目前模式；正式下單需設定 `SHIOAJI_CA_PATH`、`SHIOAJI_CA_PASSWD`、`SHIOAJI_PERSON_ID`。新倉送出前會顯示確認摘要。`config/trading.ini` 的 `auto_exit_enabled` 預設為 `true`；設為 `false` 時停損／停利觸發只提醒，不會自動送平倉單。
 
-停損與固定停利預設為實際成交均價上下各 2 倍 1 小時 ATR，可在圖上拖曳或輸入調整，按「儲存」才生效。持倉成交後可由該筆部位選擇已保存的 1 小時曲線，曲線取代固定 +2 ATR 停利，但保留原停損；多單在 1 分 K 收盤由曲線上方穿越到下方時觸發停利，空單反向。曲線 target 唯讀並跟隨最新曲線位置，stop 可獨立修改；自動保本依 `config/trading.json` 的門檻與保留點數收緊 stop（預設超過 100 點後保留 5 點）。停損依即時 tick 監控，曲線停利依已收盤的 1 分 K 監控，觸發後送市價 IOC 平倉；服務、行情 tick 與分鐘 K 資料需持續更新。委託回報不明時會停止自動重送，須核對券商端委託。
+停損與固定停利預設為實際成交均價上下各 2 倍 1 小時 ATR，可在圖上拖曳或輸入調整，按「儲存」才生效。持倉成交後可由該筆部位選擇已保存的 1 小時曲線，曲線取代固定 +2 ATR 停利，但保留原停損；多單在 1 分 K 收盤由曲線上方穿越到下方時觸發停利，空單反向。曲線 target 唯讀並跟隨最新曲線位置，stop 可獨立修改；自動保本依 `config/trading.ini` 的門檻與保留點數收緊 stop（預設超過 100 點後保留 5 點）。停損依即時 tick 監控，曲線停利依已收盤的 1 分 K 監控，觸發後送市價 IOC 平倉；服務、行情 tick 與分鐘 K 資料需持續更新。委託回報不明時會停止自動重送，須核對券商端委託。
 
 委託列表可取消尚未成交的委託；部分成交時只取消剩餘未成交口數，已成交部位會保留。`Submitted` / `PreSubmitted` 代表委託尚未成交，需等待模擬撮合回報成為 `Filled` 才會是模擬持倉並啟動出場監控。成交部位可在出場編輯器切換固定價格或已保存的 1 小時曲線停利，確認價格並儲存後生效。點選委託或持倉後，圖表顯示該單損益區塊；未成交限價單以唯讀預覽呈現。模擬環境的 margin 回傳值可能為零，不能用它判斷成交或持倉，應以委託／成交回報為準。
 

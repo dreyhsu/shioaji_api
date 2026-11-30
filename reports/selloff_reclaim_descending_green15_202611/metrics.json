@@ -1,0 +1,1507 @@
+{
+  "audit": {
+    "timezone": "Asia/Taipei",
+    "available_until_exclusive": "2026-11-28 05:00:00",
+    "first_session": "2026-11-02 08:45:00",
+    "last_session_end": "2026-11-28 05:00:00",
+    "completed_sessions": 40,
+    "pending_sessions": [
+      "2026-11-30 08:45:00",
+      "2026-11-30 15:00:00"
+    ],
+    "coverage": [
+      {
+        "session": "2026-11-02 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-02 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-02 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-02 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-03 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-03 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-03 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-03 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-04 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-04 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-04 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-04 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-05 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-05 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-05 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-05 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-06 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-06 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-06 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-06 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-09 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-09 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-09 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-09 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-10 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-10 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-10 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-10 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-11 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-11 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-11 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-11 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-12 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-12 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-12 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-12 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-13 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-13 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-13 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-13 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-16 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-16 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-16 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-16 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-17 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-17 08:45:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-17 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-17 15:00:00",
+        "role": "execution",
+        "code": "TMFK6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-18 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-18 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-18 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-18 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-19 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-19 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-19 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-19 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-20 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-20 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-20 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-20 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-23 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-23 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-23 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-23 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-24 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 271,
+        "confirmed_empty": 29,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-24 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 271,
+        "confirmed_empty": 29,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-24 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-24 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-25 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-25 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-25 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-25 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-26 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-26 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-26 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-26 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-27 08:45:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-27 08:45:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 300,
+        "observed": 300,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-27 15:00:00",
+        "role": "signal",
+        "code": "TMFR1",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      },
+      {
+        "session": "2026-11-27 15:00:00",
+        "role": "execution",
+        "code": "TMFL6",
+        "expected": 840,
+        "observed": 840,
+        "confirmed_empty": 0,
+        "unknown": 0
+      }
+    ],
+    "unknown_minutes": [],
+    "unscorable_execution_sessions": [],
+    "source_counts": [
+      {
+        "code": "TMFK6",
+        "source": "broker",
+        "rows": 14224
+      },
+      {
+        "code": "TMFK6",
+        "source": "stream",
+        "rows": 1
+      },
+      {
+        "code": "TMFL6",
+        "source": "broker",
+        "rows": 11370
+      },
+      {
+        "code": "TMFR1",
+        "source": "broker",
+        "rows": 22772
+      }
+    ],
+    "input_coverage": [
+      {
+        "code": "TMFK6",
+        "rows": 14225,
+        "first": "2026-10-31 00:00:00",
+        "last": "2026-11-18 12:49:00"
+      },
+      {
+        "code": "TMFL6",
+        "rows": 11370,
+        "first": "2026-11-16 08:45:00",
+        "last": "2026-11-28 04:59:00"
+      },
+      {
+        "code": "TMFR1",
+        "rows": 26491,
+        "first": "2026-10-28 00:00:00",
+        "last": "2026-11-28 04:59:00"
+      }
+    ]
+  },
+  "raw_signals": 15,
+  "runs": {
+    "old_close": {
+      "selected_signals": 7,
+      "baseline": {
+        "trades": 7,
+        "wins": 5,
+        "losses": 2,
+        "breakeven": 0,
+        "win_rate": 0.7142857142857143,
+        "win_rate_wilson_95": [
+          0.35893445183261935,
+          0.9177810759959433
+        ],
+        "net_ntd": 2942.0,
+        "net_points": 294.2,
+        "average_net_ntd": 420.2857142857143,
+        "profit_factor": 1.6001631986944105,
+        "no_losing_trades": false,
+        "expectancy_r": 0.13714677183438642,
+        "maximum_drawdown_ntd": 6482.0,
+        "longest_losing_streak": 2,
+        "slippage_ntd": 280.0,
+        "commission_ntd": 280.0,
+        "tax_ntd": 118.0,
+        "exit_reasons": {
+          "time_limit": 3,
+          "target": 3,
+          "stop": 1
+        }
+      },
+      "groups": {
+        "before_2026_11_27": {
+          "trades": 6,
+          "wins": 4,
+          "losses": 2,
+          "breakeven": 0,
+          "win_rate": 0.6666666666666666,
+          "win_rate_wilson_95": [
+            0.299993315138392,
+            0.9032285888942195
+          ],
+          "net_ntd": 1888.0,
+          "net_points": 188.79999999999998,
+          "average_net_ntd": 314.6666666666667,
+          "profit_factor": 1.3851489188086494,
+          "no_losing_trades": false,
+          "expectancy_r": 0.1087897955171826,
+          "maximum_drawdown_ntd": null,
+          "longest_losing_streak": 2,
+          "slippage_ntd": 240.0,
+          "commission_ntd": 240.0,
+          "tax_ntd": 102.0,
+          "exit_reasons": {
+            "time_limit": 2,
+            "target": 3,
+            "stop": 1
+          }
+        },
+        "opening_date_2026_11_27": {
+          "trades": 1,
+          "wins": 1,
+          "losses": 0,
+          "breakeven": 0,
+          "win_rate": 1.0,
+          "win_rate_wilson_95": [
+            0.20654931437723745,
+            1.0
+          ],
+          "net_ntd": 1054.0,
+          "net_points": 105.4,
+          "average_net_ntd": 1054.0,
+          "profit_factor": null,
+          "no_losing_trades": true,
+          "expectancy_r": 0.30728862973760934,
+          "maximum_drawdown_ntd": null,
+          "longest_losing_streak": 0,
+          "slippage_ntd": 40.0,
+          "commission_ntd": 40.0,
+          "tax_ntd": 16.0,
+          "exit_reasons": {
+            "time_limit": 1
+          }
+        },
+        "sessions": {
+          "day": {
+            "trades": 2,
+            "wins": 1,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.5,
+            "win_rate_wilson_95": [
+              0.09453120573423074,
+              0.9054687942657693
+            ],
+            "net_ntd": -3414.0,
+            "net_points": -341.40000000000003,
+            "average_net_ntd": -1707.0,
+            "profit_factor": 0.23038773669972948,
+            "no_losing_trades": false,
+            "expectancy_r": -0.35292291340344595,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 80.0,
+            "commission_ntd": 80.0,
+            "tax_ntd": 34.0,
+            "exit_reasons": {
+              "time_limit": 1,
+              "stop": 1
+            }
+          },
+          "night": {
+            "trades": 5,
+            "wins": 4,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.8,
+            "win_rate_wilson_95": [
+              0.37553462976252533,
+              0.9637758913675698
+            ],
+            "net_ntd": 6356.0,
+            "net_points": 635.5999999999999,
+            "average_net_ntd": 1271.2,
+            "profit_factor": 14.639484978540773,
+            "no_losing_trades": false,
+            "expectancy_r": 0.3331746459295194,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 200.0,
+            "commission_ntd": 200.0,
+            "tax_ntd": 84.0,
+            "exit_reasons": {
+              "target": 3,
+              "time_limit": 2
+            }
+          }
+        },
+        "weeks": {
+          "2026-11-09/2026-11-15": {
+            "trades": 2,
+            "wins": 2,
+            "losses": 0,
+            "breakeven": 0,
+            "win_rate": 1.0,
+            "win_rate_wilson_95": [
+              0.34238022750665303,
+              1.0
+            ],
+            "net_ntd": 2944.0,
+            "net_points": 294.4,
+            "average_net_ntd": 1472.0,
+            "profit_factor": null,
+            "no_losing_trades": true,
+            "expectancy_r": 0.3413139184480648,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 0,
+            "slippage_ntd": 80.0,
+            "commission_ntd": 80.0,
+            "tax_ntd": 36.0,
+            "exit_reasons": {
+              "time_limit": 1,
+              "target": 1
+            }
+          },
+          "2026-11-16/2026-11-22": {
+            "trades": 3,
+            "wins": 2,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.6666666666666666,
+            "win_rate_wilson_95": [
+              0.2076596008020477,
+              0.9385080552796037
+            ],
+            "net_ntd": -590.0,
+            "net_points": -59.0,
+            "average_net_ntd": -196.66666666666666,
+            "profit_factor": 0.8669972948602345,
+            "no_losing_trades": false,
+            "expectancy_r": 0.03966424178144871,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 120.0,
+            "commission_ntd": 120.0,
+            "tax_ntd": 50.0,
+            "exit_reasons": {
+              "target": 2,
+              "stop": 1
+            }
+          },
+          "2026-11-23/2026-11-29": {
+            "trades": 2,
+            "wins": 1,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.5,
+            "win_rate_wilson_95": [
+              0.09453120573423074,
+              0.9054687942657693
+            ],
+            "net_ntd": 588.0,
+            "net_points": 58.800000000000004,
+            "average_net_ntd": 294.0,
+            "profit_factor": 2.2618025751072963,
+            "no_losing_trades": false,
+            "expectancy_r": 0.07920342030011457,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 80.0,
+            "commission_ntd": 80.0,
+            "tax_ntd": 32.0,
+            "exit_reasons": {
+              "time_limit": 2
+            }
+          }
+        }
+      },
+      "stress": {
+        "trades": 7,
+        "wins": 5,
+        "losses": 2,
+        "breakeven": 0,
+        "win_rate": 0.7142857142857143,
+        "win_rate_wilson_95": [
+          0.35893445183261935,
+          0.9177810759959433
+        ],
+        "net_ntd": 2612.0,
+        "net_points": 261.2,
+        "average_net_ntd": 373.14285714285717,
+        "profit_factor": 1.5201115093588211,
+        "no_losing_trades": false,
+        "expectancy_r": 0.12269371863669258,
+        "maximum_drawdown_ntd": 6602.0,
+        "longest_losing_streak": 2,
+        "slippage_ntd": 700.0,
+        "commission_ntd": 280.0,
+        "tax_ntd": 118.0,
+        "exit_reasons": {
+          "time_limit": 3,
+          "target": 3,
+          "stop": 1
+        }
+      }
+    },
+    "green_high": {
+      "selected_signals": 6,
+      "baseline": {
+        "trades": 6,
+        "wins": 4,
+        "losses": 2,
+        "breakeven": 0,
+        "win_rate": 0.6666666666666666,
+        "win_rate_wilson_95": [
+          0.299993315138392,
+          0.9032285888942195
+        ],
+        "net_ntd": 1020.0,
+        "net_points": 101.99999999999994,
+        "average_net_ntd": 170.0,
+        "profit_factor": 1.208078335373317,
+        "no_losing_trades": false,
+        "expectancy_r": 0.09816415529970562,
+        "maximum_drawdown_ntd": 6482.0,
+        "longest_losing_streak": 2,
+        "slippage_ntd": 240.0,
+        "commission_ntd": 240.0,
+        "tax_ntd": 100.0,
+        "exit_reasons": {
+          "time_limit": 3,
+          "target": 2,
+          "stop": 1
+        }
+      },
+      "groups": {
+        "before_2026_11_27": {
+          "trades": 5,
+          "wins": 3,
+          "losses": 2,
+          "breakeven": 0,
+          "win_rate": 0.6,
+          "win_rate_wilson_95": [
+            0.2307242812760128,
+            0.882379225767352
+          ],
+          "net_ntd": -34.0,
+          "net_points": -3.4000000000000696,
+          "average_net_ntd": -6.8,
+          "profit_factor": 0.993064055487556,
+          "no_losing_trades": false,
+          "expectancy_r": 0.05633926041212488,
+          "maximum_drawdown_ntd": null,
+          "longest_losing_streak": 2,
+          "slippage_ntd": 200.0,
+          "commission_ntd": 200.0,
+          "tax_ntd": 84.0,
+          "exit_reasons": {
+            "time_limit": 2,
+            "target": 2,
+            "stop": 1
+          }
+        },
+        "opening_date_2026_11_27": {
+          "trades": 1,
+          "wins": 1,
+          "losses": 0,
+          "breakeven": 0,
+          "win_rate": 1.0,
+          "win_rate_wilson_95": [
+            0.20654931437723745,
+            1.0
+          ],
+          "net_ntd": 1054.0,
+          "net_points": 105.4,
+          "average_net_ntd": 1054.0,
+          "profit_factor": null,
+          "no_losing_trades": true,
+          "expectancy_r": 0.30728862973760934,
+          "maximum_drawdown_ntd": null,
+          "longest_losing_streak": 0,
+          "slippage_ntd": 40.0,
+          "commission_ntd": 40.0,
+          "tax_ntd": 16.0,
+          "exit_reasons": {
+            "time_limit": 1
+          }
+        },
+        "sessions": {
+          "day": {
+            "trades": 2,
+            "wins": 1,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.5,
+            "win_rate_wilson_95": [
+              0.09453120573423074,
+              0.9054687942657693
+            ],
+            "net_ntd": -3414.0,
+            "net_points": -341.40000000000003,
+            "average_net_ntd": -1707.0,
+            "profit_factor": 0.23038773669972948,
+            "no_losing_trades": false,
+            "expectancy_r": -0.35292291340344595,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 80.0,
+            "commission_ntd": 80.0,
+            "tax_ntd": 34.0,
+            "exit_reasons": {
+              "time_limit": 1,
+              "stop": 1
+            }
+          },
+          "night": {
+            "trades": 4,
+            "wins": 3,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.75,
+            "win_rate_wilson_95": [
+              0.30064184258240184,
+              0.9544127391902995
+            ],
+            "net_ntd": 4434.0,
+            "net_points": 443.4,
+            "average_net_ntd": 1108.5,
+            "profit_factor": 10.515021459227468,
+            "no_losing_trades": false,
+            "expectancy_r": 0.32370768965128144,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 160.0,
+            "commission_ntd": 160.0,
+            "tax_ntd": 66.0,
+            "exit_reasons": {
+              "target": 2,
+              "time_limit": 2
+            }
+          }
+        },
+        "weeks": {
+          "2026-11-09/2026-11-15": {
+            "trades": 1,
+            "wins": 1,
+            "losses": 0,
+            "breakeven": 0,
+            "win_rate": 1.0,
+            "win_rate_wilson_95": [
+              0.20654931437723745,
+              1.0
+            ],
+            "net_ntd": 1022.0,
+            "net_points": 102.2,
+            "average_net_ntd": 1022.0,
+            "profit_factor": null,
+            "no_losing_trades": true,
+            "expectancy_r": 0.31158536585365854,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 0,
+            "slippage_ntd": 40.0,
+            "commission_ntd": 40.0,
+            "tax_ntd": 18.0,
+            "exit_reasons": {
+              "time_limit": 1
+            }
+          },
+          "2026-11-16/2026-11-22": {
+            "trades": 3,
+            "wins": 2,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.6666666666666666,
+            "win_rate_wilson_95": [
+              0.2076596008020477,
+              0.9385080552796037
+            ],
+            "net_ntd": -590.0,
+            "net_points": -59.0,
+            "average_net_ntd": -196.66666666666666,
+            "profit_factor": 0.8669972948602345,
+            "no_losing_trades": false,
+            "expectancy_r": 0.03966424178144871,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 120.0,
+            "commission_ntd": 120.0,
+            "tax_ntd": 50.0,
+            "exit_reasons": {
+              "target": 2,
+              "stop": 1
+            }
+          },
+          "2026-11-23/2026-11-29": {
+            "trades": 2,
+            "wins": 1,
+            "losses": 1,
+            "breakeven": 0,
+            "win_rate": 0.5,
+            "win_rate_wilson_95": [
+              0.09453120573423074,
+              0.9054687942657693
+            ],
+            "net_ntd": 588.0,
+            "net_points": 58.800000000000004,
+            "average_net_ntd": 294.0,
+            "profit_factor": 2.2618025751072963,
+            "no_losing_trades": false,
+            "expectancy_r": 0.07920342030011457,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 1,
+            "slippage_ntd": 80.0,
+            "commission_ntd": 80.0,
+            "tax_ntd": 32.0,
+            "exit_reasons": {
+              "time_limit": 2
+            }
+          }
+        }
+      },
+      "stress": {
+        "trades": 6,
+        "wins": 4,
+        "losses": 2,
+        "breakeven": 0,
+        "win_rate": 0.6666666666666666,
+        "win_rate_wilson_95": [
+          0.299993315138392,
+          0.9032285888942195
+        ],
+        "net_ntd": 720.0,
+        "net_points": 71.99999999999994,
+        "average_net_ntd": 120.0,
+        "profit_factor": 1.1433691756272402,
+        "no_losing_trades": false,
+        "expectancy_r": 0.08261803962508572,
+        "maximum_drawdown_ntd": 6602.0,
+        "longest_losing_streak": 2,
+        "slippage_ntd": 600.0,
+        "commission_ntd": 240.0,
+        "tax_ntd": 100.0,
+        "exit_reasons": {
+          "time_limit": 3,
+          "target": 2,
+          "stop": 1
+        }
+      }
+    },
+    "green_high_growing": {
+      "selected_signals": 1,
+      "baseline": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "breakeven": 0,
+        "win_rate": 1.0,
+        "win_rate_wilson_95": [
+          0.20654931437723745,
+          1.0
+        ],
+        "net_ntd": 1054.0,
+        "net_points": 105.4,
+        "average_net_ntd": 1054.0,
+        "profit_factor": null,
+        "no_losing_trades": true,
+        "expectancy_r": 0.30728862973760934,
+        "maximum_drawdown_ntd": 1670.0,
+        "longest_losing_streak": 0,
+        "slippage_ntd": 40.0,
+        "commission_ntd": 40.0,
+        "tax_ntd": 16.0,
+        "exit_reasons": {
+          "time_limit": 1
+        }
+      },
+      "groups": {
+        "before_2026_11_27": {
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "breakeven": 0,
+          "win_rate": null,
+          "win_rate_wilson_95": null,
+          "net_ntd": 0.0,
+          "net_points": 0.0,
+          "average_net_ntd": null,
+          "profit_factor": null,
+          "no_losing_trades": false,
+          "expectancy_r": null,
+          "maximum_drawdown_ntd": null,
+          "longest_losing_streak": 0,
+          "slippage_ntd": 0.0,
+          "commission_ntd": 0.0,
+          "tax_ntd": 0.0,
+          "exit_reasons": {}
+        },
+        "opening_date_2026_11_27": {
+          "trades": 1,
+          "wins": 1,
+          "losses": 0,
+          "breakeven": 0,
+          "win_rate": 1.0,
+          "win_rate_wilson_95": [
+            0.20654931437723745,
+            1.0
+          ],
+          "net_ntd": 1054.0,
+          "net_points": 105.4,
+          "average_net_ntd": 1054.0,
+          "profit_factor": null,
+          "no_losing_trades": true,
+          "expectancy_r": 0.30728862973760934,
+          "maximum_drawdown_ntd": null,
+          "longest_losing_streak": 0,
+          "slippage_ntd": 40.0,
+          "commission_ntd": 40.0,
+          "tax_ntd": 16.0,
+          "exit_reasons": {
+            "time_limit": 1
+          }
+        },
+        "sessions": {
+          "night": {
+            "trades": 1,
+            "wins": 1,
+            "losses": 0,
+            "breakeven": 0,
+            "win_rate": 1.0,
+            "win_rate_wilson_95": [
+              0.20654931437723745,
+              1.0
+            ],
+            "net_ntd": 1054.0,
+            "net_points": 105.4,
+            "average_net_ntd": 1054.0,
+            "profit_factor": null,
+            "no_losing_trades": true,
+            "expectancy_r": 0.30728862973760934,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 0,
+            "slippage_ntd": 40.0,
+            "commission_ntd": 40.0,
+            "tax_ntd": 16.0,
+            "exit_reasons": {
+              "time_limit": 1
+            }
+          }
+        },
+        "weeks": {
+          "2026-11-23/2026-11-29": {
+            "trades": 1,
+            "wins": 1,
+            "losses": 0,
+            "breakeven": 0,
+            "win_rate": 1.0,
+            "win_rate_wilson_95": [
+              0.20654931437723745,
+              1.0
+            ],
+            "net_ntd": 1054.0,
+            "net_points": 105.4,
+            "average_net_ntd": 1054.0,
+            "profit_factor": null,
+            "no_losing_trades": true,
+            "expectancy_r": 0.30728862973760934,
+            "maximum_drawdown_ntd": null,
+            "longest_losing_streak": 0,
+            "slippage_ntd": 40.0,
+            "commission_ntd": 40.0,
+            "tax_ntd": 16.0,
+            "exit_reasons": {
+              "time_limit": 1
+            }
+          }
+        }
+      },
+      "stress": {
+        "trades": 1,
+        "wins": 1,
+        "losses": 0,
+        "breakeven": 0,
+        "win_rate": 1.0,
+        "win_rate_wilson_95": [
+          0.20654931437723745,
+          1.0
+        ],
+        "net_ntd": 994.0,
+        "net_points": 99.4,
+        "average_net_ntd": 994.0,
+        "profit_factor": null,
+        "no_losing_trades": true,
+        "expectancy_r": 0.28728323699421965,
+        "maximum_drawdown_ntd": 1670.0,
+        "longest_losing_streak": 0,
+        "slippage_ntd": 100.0,
+        "commission_ntd": 40.0,
+        "tax_ntd": 16.0,
+        "exit_reasons": {
+          "time_limit": 1
+        }
+      }
+    }
+  },
+  "body_score_breakdown": {
+    "0": {
+      "trades": 2,
+      "wins": 1,
+      "losses": 1,
+      "breakeven": 0,
+      "win_rate": 0.5,
+      "win_rate_wilson_95": [
+        0.09453120573423074,
+        0.9054687942657693
+      ],
+      "net_ntd": 556.0,
+      "net_points": 55.6,
+      "average_net_ntd": 278.0,
+      "profit_factor": 2.1931330472103006,
+      "no_losing_trades": false,
+      "expectancy_r": 0.08135178835813917,
+      "maximum_drawdown_ntd": null,
+      "longest_losing_streak": 1,
+      "slippage_ntd": 80.0,
+      "commission_ntd": 80.0,
+      "tax_ntd": 34.0,
+      "exit_reasons": {
+        "time_limit": 2
+      }
+    },
+    "1": {
+      "trades": 3,
+      "wins": 2,
+      "losses": 1,
+      "breakeven": 0,
+      "win_rate": 0.6666666666666666,
+      "win_rate_wilson_95": [
+        0.2076596008020477,
+        0.9385080552796037
+      ],
+      "net_ntd": -590.0,
+      "net_points": -59.0,
+      "average_net_ntd": -196.66666666666666,
+      "profit_factor": 0.8669972948602345,
+      "no_losing_trades": false,
+      "expectancy_r": 0.03966424178144871,
+      "maximum_drawdown_ntd": null,
+      "longest_losing_streak": 1,
+      "slippage_ntd": 120.0,
+      "commission_ntd": 120.0,
+      "tax_ntd": 50.0,
+      "exit_reasons": {
+        "target": 2,
+        "stop": 1
+      }
+    },
+    "2": {
+      "trades": 1,
+      "wins": 1,
+      "losses": 0,
+      "breakeven": 0,
+      "win_rate": 1.0,
+      "win_rate_wilson_95": [
+        0.20654931437723745,
+        1.0
+      ],
+      "net_ntd": 1054.0,
+      "net_points": 105.4,
+      "average_net_ntd": 1054.0,
+      "profit_factor": null,
+      "no_losing_trades": true,
+      "expectancy_r": 0.30728862973760934,
+      "maximum_drawdown_ntd": null,
+      "longest_losing_streak": 0,
+      "slippage_ntd": 40.0,
+      "commission_ntd": 40.0,
+      "tax_ntd": 16.0,
+      "exit_reasons": {
+        "time_limit": 1
+      }
+    }
+  },
+  "old_control_reproduced": true,
+  "growth_is_optional_in_main_variant": true,
+  "limitations": [
+    "Observed-month exploratory comparison; no independent holdout.",
+    "Body growth is a bonus in the new main variant, a hard filter only in the separate comparison."
+  ]
+}

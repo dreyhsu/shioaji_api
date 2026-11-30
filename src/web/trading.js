@@ -201,6 +201,10 @@
     state.simulation = Boolean(info.simulation);
     state.coreSupertrends = info.core_supertrends || {};
     state.corePolicy = info.core_position || {};
+    state.stopAtrMultiplier = info.stop_atr_multiplier ?? 0.5;
+    state.targetAtrMultiplier = info.target_atr_multiplier ?? 2;
+    const fixedTarget = $('trade-curve').querySelector('option[value=""]');
+    if (fixedTarget) fixedTarget.textContent = `固定 ${state.targetAtrMultiplier} ATR`;
     state.connected = Boolean(info.connected);
     if (Array.isArray(info.entry_contracts)) setContracts(info.entry_contracts);
     const selected = selectedContract();
@@ -239,6 +243,7 @@
     else if (selected && info.manual_order_errors?.[selected.code]) connection.textContent = info.manual_order_errors[selected.code];
     if (info.pending_external_risk) $('auto-exit-state').textContent += ` · ${info.pending_external_risk} 筆接管部位待設定出場（未啟用保護）`;
     if (info.pending_default_atr) $('auto-exit-state').textContent += ` · ${info.pending_default_atr} 筆等待 1h ATR 計算固定停損／停利；保本及回撤仍依有效 tick 監控`;
+    if (info.atr_config_error) $('auto-exit-state').textContent += ' · ATR 倍數設定無效，沿用上一份有效值；尚無有效值時使用 0.5／2';
     const appOrders = info.broker_external_orders || [];
     if (appOrders.length) $('auto-exit-state').textContent += ` · App 委託已自動納管：${appOrders.map((item) => `${item.code} ${item.action === 'Buy' ? '買' : '賣'} ${Math.max(0, item.quantity - item.filled_quantity - item.cancel_quantity)} 口（${item.status}）`).join('、')}`;
     state.price = displayPrice == null ? null : Number(displayPrice);
@@ -272,7 +277,7 @@
     if (listKey !== curvesListKey) {
       const select = $('trade-curve');
       const previous = select.value;
-      select.replaceChildren(new Option('固定 +2 ATR', ''));
+      select.replaceChildren(new Option(`固定 ${state.targetAtrMultiplier ?? 2} ATR`, ''));
       for (const line of exitCurves()) {
         select.add(new Option(curveLabel(line), String(line.id)));
       }
@@ -361,8 +366,8 @@
       return;
     }
     const direction = action === 'Buy' ? 1 : -1;
-    const stop = entry - direction * 0.5 * atr;
-    const target = entry + direction * 2 * atr;
+    const stop = entry - direction * (state.stopAtrMultiplier ?? 0.5) * atr;
+    const target = entry + direction * (state.targetAtrMultiplier ?? 2) * atr;
     const curve = $('trade-curve').value;
     preview.innerHTML = `基準 ${priceType === 'LMT' ? '委託價' : '最新成交價'} ${number(entry)} · ATR(1h) ${number(atr, 1)}<br>`
       + `停損 <b>${number(stop)}</b> · `
@@ -449,8 +454,8 @@
     const direction = order.action === 'Buy' ? 1 : -1;
     const pendingAdoption = order.order_origin === 'external_position' && !order.auto_exit;
     const defaults = atr > 0 && entry > 0 ? {
-      stop: Math.round((entry - direction * 0.5 * atr) / tick) * tick,
-      target: Math.round((entry + direction * 2 * atr) / tick) * tick,
+      stop: Math.round((entry - direction * (order.stop_atr_multiplier ?? 0.5) * atr) / tick) * tick,
+      target: Math.round((entry + direction * (order.target_atr_multiplier ?? 2) * atr) / tick) * tick,
     } : {};
     return { curve_id: order.curve_id || null, stop_price: order.stop_price ?? order.default_stop_price ?? defaults.stop ?? null,
       target_price: order.position_role === 'core' ? null : order.target_price ?? order.default_target_price ?? defaults.target ?? null, breakeven_enabled: pendingAdoption || Boolean(order.breakeven_enabled),
@@ -574,7 +579,7 @@
     }
     updateRiskDraft(id, patch);
     if (cancelling && ((order.breakeven_enabled && order.breakeven_triggered_at) || (order.profit_lock_enabled && order.profit_lock_triggered_at))) {
-      riskNotice = '已帶入停損 0.5 ATR／停利 2 ATR 預設值，stop 保留已觸發的保本保護；儲存後才生效。';
+      riskNotice = `已帶入停損 ${order.stop_atr_multiplier ?? 0.5} ATR／停利 ${order.target_atr_multiplier ?? 2} ATR 預設值，stop 保留已觸發的保本保護；儲存後才生效。`;
       renderRiskEditor();
     }
   }
@@ -883,7 +888,7 @@
       const curve = state.curves.find((item) => Number(item.id) === curveId);
       const profile=$('entry-position-role')?.value==='core'
         ? `底單：月份合約已收定 1h SuperTrend 停損，每小時只收緊；指標缺少時先送單，停損待初始化，期間無此停損保護。無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例保護。`
-        : '波段單：依成交均價設定停損 0.5 倍、停利 2 倍進場 1h ATR；ATR 缺少時先送單，固定價待初始化，期間保本及回撤仍使用有效 tick。';
+        : `波段單：依成交均價設定停損 ${state.stopAtrMultiplier ?? 0.5} 倍、停利 ${state.targetAtrMultiplier ?? 2} 倍進場 1h ATR；ATR 缺少時先送單，固定價待初始化，期間保本及回撤仍使用有效 tick。`;
       if (!await confirmOperation(`環境：${mode}\n合約：${contract.code}\n線條：${curve ? curveLabel(curve) : '#' + curveId}\n訊號：相鄰已收盤 1 分 K 穿越\n方向：${side}\n口數：${quantity}\n委託：市價 MKT / IOC\n僅觸發一次。\n${profile}\n確認啟用？`)) return;
     }
     entryBusy = true;
@@ -952,8 +957,8 @@
     const entry = priceType === 'LMT' ? price : state.price;
     const atr = state.atr;
     const side = action === 'Buy' ? '多單' : '空單';
-    const stop = role === 'core' ? coreStopPrice(state.coreSupertrends?.[contract.code],action,contract.tick) : entry && atr ? entry - (action === 'Buy' ? 1 : -1) * 0.5 * atr : null;
-    const target = role === 'core' ? null : entry && atr ? entry + (action === 'Buy' ? 1 : -1) * 2 * atr : null;
+    const stop = role === 'core' ? coreStopPrice(state.coreSupertrends?.[contract.code],action,contract.tick) : entry && atr ? entry - (action === 'Buy' ? 1 : -1) * (state.stopAtrMultiplier ?? 0.5) * atr : null;
+    const target = role === 'core' ? null : entry && atr ? entry + (action === 'Buy' ? 1 : -1) * (state.targetAtrMultiplier ?? 2) * atr : null;
     const summary = `環境：${simulation ? '模擬' : '正式'}\n商品：${contract.delivery_month} ${contract.name}\n方向：${side} · ${quantity} 口\n委託：${priceType} / ${orderType}${priceType === 'LMT' ? ' / ' + number(price) : ''}\n停損：${number(stop)}\n停利：${curveId ? `${curveLabel(state.curves.find((curve) => Number(curve.id) === curveId) || { id: curveId })}，1m K 收盤穿越觸發` : number(target)}\n\n確認送單？`;
     const pendingRisk = role === 'core' ? stop == null : !(atr > 0);
     if (!await confirmOperation(summary + (role === 'core' ? `\n底單：月份合約 1h SuperTrend 每小時只收緊；無固定停利。最高浮盈達 ${number(state.corePolicy?.profit_lock_trigger_points ?? 1000)} 點後依 config 比例回撤保護。` : '\n波段單')

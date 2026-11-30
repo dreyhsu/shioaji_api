@@ -268,8 +268,10 @@ def test_curve_breakout_entry_then_fixed_half_atr_stop(tmp_path, monkeypatch, re
                 response = client.post("/api/mock/control", json={"action": "step", "steps": 1})
                 assert response.status_code == 200, response.text
                 orders = client.get("/api/trading/orders").json()
-                assert len(orders) == 1
-                closed = orders[0]
+                # Dashboard drops a fully closed position; inspect its retained
+                # ledger record to verify the completed protective exit.
+                closed = next(row for row in runtime.service.orders() if row['id'] == order['id'])
+                assert len(orders) == (1 if closed['active'] else 0)
                 # Entry ATR defines these fixed levels even as new candles arrive.
                 assert closed["stop_price"] == stop and closed["target_price"] == target
                 if not closed["active"]:
@@ -288,7 +290,7 @@ def test_curve_breakout_entry_then_fixed_half_atr_stop(tmp_path, monkeypatch, re
             assert exit_price - entry_price <= -0.5 * atr
             runtime.advance(5)
             assert len(runtime.broker.trades) == 2 and runtime.broker.position == 0
-            assert len(client.get("/api/trading/orders").json()) == 1
+            assert client.get("/api/trading/orders").json() == []
             record_property("result", json.dumps({
                 "entry_price": entry_price, "atr": atr, "curve_price": curve_price,
                 "stop_price": stop, "target_price": target, "exit_price": exit_price,

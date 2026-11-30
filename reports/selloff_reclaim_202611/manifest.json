@@ -1,0 +1,16 @@
+{
+  "implementation_sha256": "ace3a1e630b143ee7026e6e850b4340ce78b14f5952692b39777458b3ea3ef74",
+  "input_sha256": "f5c4dacbeed3fe2932d94cfa88f2c2329ade2bc714b113f8cb828f42467de011",
+  "dependency_sha256": {
+    "session_bars.py": "8d3d7160860f39c1c6505d15a5630f6fb19d16cfdff24271887214383e4b24b4",
+    "config_io.py": "82818b1f9a45d08bf5109e82aa883ef60590afe7084e1a4459d0bf8a8cc36008"
+  },
+  "settings_sha256": "17527d195d57cdc8fe2a52498f180d23739c9d5e7e9680a4c805e710fd486bb7",
+  "calendar_sha256": "6e4463c413e6103facfe434be90aa90d842484e9663b5c6f75831e88a38989f7",
+  "protocol_sha256": "c1dbc287ba2983ca8231053f377c137756c99e1101312c231f19b431a19ef109",
+  "input_source": "C:\\Users\\Drey\\Documents\\Python_Scripts\\shioaji_api\\data\\tmf.db",
+  "python": "3.10.22",
+  "pandas": "2.3.3",
+  "numpy": "2.2.6",
+  "replay": "conda run -n tss python src/backtest_selloff_reclaim.py --config INPUT/settings_snapshot.ini --bars-csv INPUT/input_bars.csv --calendar INPUT/calendar_snapshot.ini --output NEW_OUTPUT"
+}

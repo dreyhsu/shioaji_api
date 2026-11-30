@@ -1,0 +1,26 @@
+{
+  "implementation_sha256": "3023c704107289e428e4fb12648ec8359a9fcef3d432324de1afe60e168f75a9",
+  "baseline_report": "C:\\Users\\Drey\\Documents\\Python_Scripts\\shioaji_api\\reports\\selloff_reclaim_202611",
+  "fixed_exit_report": "C:\\Users\\Drey\\Documents\\Python_Scripts\\shioaji_api\\reports\\selloff_reclaim_green_low_target200_202611",
+  "settings_sha256": "066bad41a1668e4627652bb388306b21e191b77e70ca30e3c387d94b0e813baf",
+  "protocol_sha256": "0b453343132508858509680305a069b93671891e4e74ee719c1dc3823314010a",
+  "dependency_sha256": {
+    "backtest_selloff_reclaim.py": "ace3a1e630b143ee7026e6e850b4340ce78b14f5952692b39777458b3ea3ef74",
+    "backtest_selloff_reclaim_fixed_exit.py": "08d824b998c53f60311d5cb8ece30e674b7c5336a6bab9aa5670cb54b16fd46a",
+    "evaluate_selloff_reclaim_filters.py": "8a6591c737adce54aa552fae1dc471ebc826ab6c9b55736e7ef356de80f2b6fd",
+    "session_bars.py": "8d3d7160860f39c1c6505d15a5630f6fb19d16cfdff24271887214383e4b24b4",
+    "config_io.py": "82818b1f9a45d08bf5109e82aa883ef60590afe7084e1a4459d0bf8a8cc36008"
+  },
+  "source_hashes": {
+    "manifest.json": "cf427431d7035a526882148970f40ba5227b0c07d227b5a9a1083dfbc4c8e38c",
+    "input_bars.csv": "f5c4dacbeed3fe2932d94cfa88f2c2329ade2bc714b113f8cb828f42467de011",
+    "settings_snapshot.ini": "17527d195d57cdc8fe2a52498f180d23739c9d5e7e9680a4c805e710fd486bb7",
+    "calendar_snapshot.ini": "6e4463c413e6103facfe434be90aa90d842484e9663b5c6f75831e88a38989f7"
+  },
+  "control_hashes": {
+    "manifest.json": "43101f4c85e7f7e7e81c7a0c1daa87b1ab71b1a9f82eca499f4abc9e2e0741a6",
+    "settings_snapshot.ini": "a26b4a829eb51b855b84d4aee6cadcf0f2989c492d463fa5da35bd30b7cf90e8",
+    "metrics.json": "b7d05b68fcb211fc82bf84f2213f42ccc3652710d300eaf2fc015a541f989e87"
+  },
+  "replay": "conda run -n tss python src/evaluate_selloff_reclaim_green15.py --config INPUT/settings_snapshot.ini --baseline-report ORIGINAL_V1_REPORT --fixed-exit-report PREVIOUS_FIXED_EXIT_REPORT --protocol INPUT/protocol_snapshot.md --output NEW_OUTPUT"
+}

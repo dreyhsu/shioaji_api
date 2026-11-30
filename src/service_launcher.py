@@ -19,6 +19,7 @@ import uuid
 import webbrowser
 
 from dashboard_config import DashboardConfig
+from config_io import dumps_config
 from file_lease import FileLease
 from service_control import ServiceControl, cleanup_previous, control_folder, read_owner, request_stop
 from runtime_config import RuntimeConfig, DEFAULT_RUNTIME, ROOT
@@ -141,13 +142,15 @@ class Supervisor:
             self.control = ServiceControl(self.config.unified_db, 'launcher', self.config.mode).start()
             self.log_dir.mkdir(parents=True, exist_ok=True)
             # Freeze the selected mode/paths for all children in this run.
-            # Editing the user's JSON while booting cannot create mixed modes.
-            ui_snapshot = self.log_dir / 'dashboard.json'
-            ui_snapshot.write_text(self.ui.model_dump_json(indent=2), encoding='utf-8')
-            runtime_snapshot = self.log_dir / 'runtime.json'
+            # Editing the user's configuration while booting cannot mix modes.
+            ui_snapshot = self.log_dir / 'dashboard.ini'
+            ui_snapshot.write_text(dumps_config(self.ui.model_dump(mode='json'),
+                header='本次啟動的 Dashboard 設定快照；不隨原設定檔修改。'), encoding='utf-8')
+            runtime_snapshot = self.log_dir / 'runtime.ini'
             values = self.config.model_dump(mode='json')
             values['dashboard_config'] = str(ui_snapshot.resolve())
-            runtime_snapshot.write_text(json.dumps(values, indent=2), encoding='utf-8')
+            runtime_snapshot.write_text(dumps_config(values,
+                header='本次啟動的模式與路徑快照；所有子程序共用，修改原設定後須重啟。'), encoding='utf-8')
             for spec in service_plan(self.config, self.ui, runtime_snapshot):
                 if self.stop.is_set() or self.control.stop_requested:
                     raise InterruptedError('啟動已停止')

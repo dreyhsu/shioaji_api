@@ -22,7 +22,7 @@
 
 ## Supertrend 雙週期 Telegram 提醒
 
-每根 15m K 收定後，monitor 比較原版 1h Supertrend（ATR 10、倍數 3）與 LuxAlgo SuperTrend AI 15m（與 Dashboard 共用計算與預設參數）；當兩週期開始方向相反時通知一次，同一分歧持續期間不重複通知。「從高低點計數 15 根」已取消。訊息標示兩套指標、15m K 棒起訖與確認時間；例如圖上 11:45 的 K 棒在 12:00 收定，最早於 12:00 同步完成後通知。由 `config/alerts.json` 的 `telegram_enabled`、`supertrend_opposite.enabled` 及程序 `--no-telegram` 控制，沿用持久化 claim 去重與背景通知佇列。兩週期必須有有效前值；缺棒暖機、未收定、同方向及逾期資料不發送，啟動或回補不補送歷史。更新程式後需重啟 monitor 才載入新通知規則。
+每根 15m K 收定後，monitor 比較原版 1h Supertrend（ATR 10、倍數 3）與 LuxAlgo SuperTrend AI 15m（與 Dashboard 共用計算與預設參數）；當兩週期開始方向相反時通知一次，同一分歧持續期間不重複通知。「從高低點計數 15 根」已取消。訊息標示兩套指標、15m K 棒起訖與確認時間；例如圖上 11:45 的 K 棒在 12:00 收定，最早於 12:00 同步完成後通知。由 `config/alerts.ini` 的 `telegram_enabled`、`supertrend_opposite.enabled` 及程序 `--no-telegram` 控制，沿用持久化 claim 去重與背景通知佇列。兩週期必須有有效前值；缺棒暖機、未收定、同方向及逾期資料不發送，啟動或回補不補送歷史。更新程式後需重啟 monitor 才載入新通知規則。
 
 2026-11-19 Windows `tss` 驗證：相關回歸 291 項通過。以 unified DB 的 63,191 根歷史分鐘 K 回放當天 11:45–12:00：1h 空頭（40,638.79）、15m AI 由空翻多（38,416.01）、收盤價 39,301，經 monitor claim／背景佇列產生一筆通知，重跑不重複。13:46:49 另以 Telegram 實際補送一則明確標示「歷史回放驗證」的訊息並獲接受；原本 12:00 沒有發送，不改寫正式通知歷史，驗證補送也不代表原服務已載入新程式。
 
@@ -38,7 +38,7 @@
 
 ## Windows
 
-雙擊專案根目錄的 `start_all.bat`，或在 PowerShell 執行 `./start_all.bat`（Command Prompt 使用 `start_all.bat`）。會自動尋找 conda、啟用 `tss` 並啟動共用 Python 啟動器；沿用 `config/runtime.json` 的模式，不需手動啟動各服務。可傳入相同參數，例如 `./start_all.bat --no-browser`。
+雙擊專案根目錄的 `start_all.bat`，或在 PowerShell 執行 `./start_all.bat`（Command Prompt 使用 `start_all.bat`）。會自動尋找 conda、啟用 `tss` 並啟動共用 Python 啟動器；沿用 `config/runtime.ini` 的模式，不需手動啟動各服務。可傳入相同參數，例如 `./start_all.bat --no-browser`。
 
 找不到 conda 時，從 Anaconda／Miniforge Prompt 執行，或將 `CONDA_EXE` 設為 `conda.exe` 的完整路徑。啟動失敗會保留視窗顯示錯誤。保持啟動視窗開啟；按 Ctrl+C 後等待服務正常停止。
 
@@ -53,9 +53,11 @@ python -X utf8 -u src/service_launcher.py
 
 ## 模式唯一來源
 
-修改 `config/runtime.json` 的 `mode`，然後停止並重新啟動。預設為 `mock`，不再接受 `--mock`／`--mode`：
+新版預設設定使用 INI 與中文註解，完整語法與切換流程見 [INI 設定說明](configuration_ini.md)。舊 JSON 暫留供尚未重啟的舊程序讀取，不會與 INI 自動同步；確認舊程序均停止前不可刪除。
 
-JSON 不支援一般註解；`mode_comment` 為純說明欄位，不影響模式選擇。正式模式的值是 `production`，不是 `prd`。macOS 正式啟動前，將 `mode` 設為 `production`，在 `contracts` 保留 `signal_code` 並加入實際交易月份合約，設定本機券商憑證與 CA，並將兩個 DB 路徑指向正式模式專用資料庫（不可沿用已綁定 simulation 的 DB）；再執行 `./start_all.sh` 或雙擊 `start_all.command`。
+修改 `config/runtime.ini` 的 `mode`，然後停止並重新啟動。預設為 `mock`，不再接受 `--mock`／`--mode`：
+
+INI 使用 `;` 開頭的中文註解；`[settings]` 為根設定，`mode_comment` 僅為相容的純說明欄位。正式模式的值是 `production`，不是 `prd`。macOS 正式啟動前，將 `mode` 設為 `production`，在 `contracts` 保留 `signal_code` 並加入實際交易月份合約，設定本機券商憑證與 CA，並將兩個 DB 路徑指向正式模式專用資料庫（不可沿用已綁定 simulation 的 DB）；再執行 `./start_all.sh` 或雙擊 `start_all.command`。
 
 | mode | 執行內容 |
 |---|---|
@@ -65,11 +67,11 @@ JSON 不支援一般註解；`mode_comment` 為純說明欄位，不影響模式
 
 `simulation` 仍會登入券商。切離 Mock 前，`contracts` 必須同時包含 `signal_code` 與實際月份合約，不能以連續合約取代月份價格。兩個 fetcher 各共用一個 session、多個 monitor 不登入，trade 另用一個 session；這是配置，不是實際用量查詢。
 
-runtime 設定包含商品、acquisition／unified DB、trade 位址，以及行情、健康、交易、Dashboard、Mock 設定檔路徑。相對路徑一律以 runtime JSON 所在目錄解析，不受執行目錄影響。舊的非模式診斷參數仍可單獨使用；一般使用啟動器即可。可用 `--runtime-config /absolute/path/runtime.json` 選擇另一份設定。
+runtime 設定包含商品、acquisition／unified DB、trade 位址，以及行情、健康、交易、Dashboard、Mock 設定檔路徑。相對路徑一律以 runtime INI 所在目錄解析，不受執行目錄影響。舊的非模式診斷參數仍可單獨使用；一般使用啟動器即可。可用 `--runtime-config /absolute/path/runtime.ini` 選擇另一份設定。
 
 獨立 trade 提供的下單合約選單只列出本次 runtime `contracts` 已配置的月份合約，依券商 `delivery_date` 排除已到期商品；TMF 到期當日台北時間 13:30 起移除（[期交所契約規格](https://www.taifex.com.tw/cht/2/tMF)）。Dashboard 每次狀態刷新同步選單；原選擇消失時選取剩餘第一個合約並清除舊合約價格，不自動送單。沒有可選月份時停用下單。此篩選不刪除歷史行情、委託、部位或核對證據，也不自動修改 fetcher／monitor 的換月設定。更新程式後需重新啟動 trade，並重新整理 Dashboard 頁面。
 
-啟動器會保存本次模式／路徑與 Dashboard 設定的快照，所有子程序讀同一份快照。執行中修改原 JSON 不會讓不同程序混用模式。直接啟動 fetcher／monitor／trade／watchdog 時若模式為 Mock，會提示使用整體啟動器後結束。
+啟動器會保存本次模式／路徑與 Dashboard 設定的快照，所有子程序讀同一份快照。執行中修改原 INI 不會讓不同程序混用模式。直接啟動 fetcher／monitor／trade／watchdog 時若模式為 Mock，會提示使用整體啟動器後結束。
 
 ## 程序與日誌
 
@@ -109,7 +111,7 @@ Windows `tss` 的測試網路隔離另補上 asyncio 內部 socketpair 支援；
 
 ## Dashboard 設定
 
-`config/dashboard.json` 預設：
+`config/dashboard.ini` 預設：
 
 | 欄位 | 預設 | 用途 |
 |---|---|---|
@@ -118,11 +120,16 @@ Windows `tss` 的測試網路隔離另補上 asyncio 內部 socketpair 支援；
 | `default_entry_quantity` | `2` | 手動下單與直線／曲線突破進場的預設口數，限 1–100 的整數；送出前可在畫面修改 |
 | `history_days` | `30` | 回溯日曆天數 |
 | `initial_bars` | `120` | 初始與「最近」按鈕的可見根數 |
+| `timeframes` | 各週期載入 300／顯示 120 根 | `1m`、`5m`、`15m`、`1h` 分別設定 `load_bars`（實際回傳根數）與 `visible_bars`（初始及「最近」可見根數）；省略週期時沿用 `initial_bars`，載入至少 300 根 |
 | `refresh_seconds` | `60` | 一般圖表刷新間隔；Mock 另沿用回放進度通知 |
 | `cache_seconds` | `5` | 後端快取上限 |
 | `curve_hover_pixels` | `8` | 游標命中曲線的距離 |
 
 修改後需重新啟動。網址明確指定的 `timeframe`、`days` 優先於預設。`GET /api/dashboard-config` 只回傳顯示設定，不包含檔案路徑、券商憑證或 trade 位址。
+
+各週期設定須為 1–10,000 的整數，且 `visible_bars <= load_bars`。圖表首次只載入所選週期的 `load_bars`；向左捲動超過已載入左緣時，依該週期根數擴大視窗，最多 10,000 根，並保留捲動位置。`history_days`（或網址 `days`）仍限制可瀏覽日期範圍。`/api/chart`、`/api/bars`、`/api/series`、`/api/boxes` 可用 `limit` 指定回傳根數。這是顯示輸出限制，不截斷 ATR、SuperTrend、SuperTrend AI、delta volume 或曲線來源幾何的計算歷史。
+
+主 Dashboard 的交易快照只包含目前剩餘部位（含部分平倉、底單）、尚未完成的有效委託及待核對的活躍操作。已結案歷史不再隨主畫面反覆載入，資料仍保留於資料庫及既有委託／結案與損益頁面。完整優化計畫見 [dashboard_loading_plan.md](dashboard_loading_plan.md)。
 
 `default_entry_quantity` 在頁面載入時填入兩個口數欄位，不會覆寫已啟用進場的口數或既有委託。變更後重新啟動 Dashboard 並重新載入頁面；已啟用的進場若要調整口數，須先取消後重新啟用。
 
@@ -133,6 +140,8 @@ Windows `tss` 的測試網路隔離另補上 asyncio 內部 socketpair 支援；
 支撐／阻力箱（Support and Resistance）由 monitor 將共用 DB 分鐘資料依交易時段聚合成 **15 分 K** 計算；1m／5m／15m／1h 圖共用同一組箱體，箱體寬度使用 15m ATR，其他指標參數不變。新箱體等待確認用的 15 分 K 收定才建立；箱體狀態與右緣沿用原本的更新方式。1h 圖將箱體時間投影到所屬小時 K 棒。箱體提醒及狀態面板使用相同的 15m 箱體；交易風控與其他提醒使用的共用 ATR、跳空缺口維持 1h。更新後重啟 monitor 與 Dashboard，待 monitor 下一輪重算，再重新載入頁面。
 
 15m 箱體 Telegram 提醒追蹤每側最新延伸的箱體，包含已突破但仍在圖上延伸的箱體，不退回較舊的未突破箱。`box_enter` 提醒前一根 1 分 K 收盤在箱外、最新收盤進入箱內任一位置；`box_in_out` 提醒箱內收盤後離開。沿用 1 分 K 收定確認，影線或即時 tick 觸碰不觸發。兩項設定檔冷卻為 0，進入與離開分別記錄，每次轉換可通知；同分鐘重複檢查或重啟仍依箱體來源週期與建立時間去重。原有上下緣 1/3 提醒保留其獨立冷卻。更新需重啟 monitor 才會載入新規則程式，過去漏掉的事件不補發。
+
+Dashboard 每次載入預設隱藏 15m 支撐／壓力箱；勾選圖表上方「15m 支撐／壓力箱」後才顯示，取消勾選即隱藏。隱藏時箱體不參與價格縮放或滑鼠拖曳，箱體計算、狀態與 Telegram 提醒仍照常運作。
 
 成交量柱狀圖疊在主圖底部，使用獨立且隱藏的成交量比例尺，不與價格共用刻度；K 線下方預留空間。成交量隨 1m／5m／15m／1h 圖表週期使用對應 K 棒的成交量，顏色依該 K 棒漲跌，與時間軸同步縮放及移動。游標資訊列顯示對應 K 棒的成交量。此顯示調整沿用 `/api/chart` 既有資料，不新增行情查詢。
 
@@ -176,7 +185,7 @@ Telegram 的直線／曲線接近與突破提醒支援 1m／5m／15m／1h，以�
 
 灰框從缺口形成的 K 棒向右延伸，保留原始上下界；後續已收定 1h K 棒的影線首次碰到近端視為進入，碰到遠端視為完全回補。完全回補後，灰框停在回補 K 棒，不再延伸。灰框不可拖曳，也不影響價格軸自動縮放或交易規則。
 
-monitor 透過既有 Telegram 流程發出 `gap_formed`（形成）、`gap_entered`（首次進入）、`gap_filled`（完全回補），各缺口各事件只提醒一次，紀錄存於 `telegram_alerts`，重啟不重送；提醒包含商品、方向、價格區間與台北確認時間。三項均可在 `config/alerts.json` 單獨開關，並遵守 `telegram_enabled`、`--no-telegram` 與 monitor 行情健康閘門。只提醒當前收定確認，不補發啟動前的歷史事件。Dashboard 不發送訊息，關閉瀏覽器不影響 monitor 提醒。Mock 不啟動 monitor，因此不發送這些提醒。
+monitor 透過既有 Telegram 流程發出 `gap_formed`（形成）、`gap_entered`（首次進入）、`gap_filled`（完全回補），各缺口各事件只提醒一次，紀錄存於 `telegram_alerts`，重啟不重送；提醒包含商品、方向、價格區間與台北確認時間。三項均可在 `config/alerts.ini` 單獨開關，並遵守 `telegram_enabled`、`--no-telegram` 與 monitor 行情健康閘門。只提醒當前收定確認，不補發啟動前的歷史事件。Dashboard 不發送訊息，關閉瀏覽器不影響 monitor 提醒。Mock 不啟動 monitor，因此不發送這些提醒。
 
 排查顯示時先檢查 `/api/chart?code=TMFR1&days=30&timeframe=1h` 的 `gaps`：若已有對應 `box_id` 且 `open: true`，代表缺口已計算並送往前端；再檢查瀏覽器腳本快取、可視價格範圍及灰框是否被其他圖層遮蓋。2026-11-02 唯讀核對：10/30 08:45 向下缺口為 45,579–45,856，09:45 收定確認，API 有回傳未回補灰框；`telegram_alerts` 無 gap 紀錄。今日歷史回補不會補發該歷史事件，亦不能僅憑今日日誌推定 10/30 當時的通知執行狀況。前端 gap 相關腳本已更新版本參數，重新載入頁面可取得最新版。
 # 2026-11-20：委託與結案管理
@@ -188,7 +197,7 @@ monitor 透過既有 Telegram 流程發出 `gap_formed`（形成）、`gap_enter
 
 ## 2026-11-24：底單與逐單平倉
 
-手動下單及曲線突破區新增「部位類型」，預設波段單，可選底單；既有已確認部位可按「設為底單」，核對並確認後才生效。底單使用實際月份完整 1h SuperTrend 追蹤停損，預設最高浮盈達 1000 點後保護 50%，由 trading.json 的 core_position 設定；不另外設定固定 target。底單編輯區只允許收緊 stop，固定保本及回撤門檻依底單專用規則顯示。
+手動下單及曲線突破區新增「部位類型」，預設波段單，可選底單；既有已確認部位可按「設為底單」，核對並確認後才生效。底單使用實際月份完整 1h SuperTrend 追蹤停損，預設最高浮盈達 1000 點後保護 50%，由 trading.ini 的 core_position 設定；不另外設定固定 target。底單編輯區只允許收緊 stop，固定保本及回撤門檻依底單專用規則顯示。
 
 各單新增「平倉」，確認後對該單全部剩餘口數送一次市價 IOC；部分成交需核對後再按，不自動續單。未成交進場餘量會先撤銷，撤銷確認前按鈕顯示等待；完全未成交的底單可使用取消委託。
 

@@ -672,6 +672,7 @@ def index() -> HTMLResponse:
 def api_chart(
     code: str | None = None, days: int = Query(default=0, ge=0, le=365),
     timeframe: Timeframe | None = None,
+    limit: int = Query(default=0, ge=0, le=10000),
 ) -> dict:
     """Bars, boxes and indicator curves from a single read, so they agree.
 
@@ -681,6 +682,7 @@ def api_chart(
     """
     code = code or CONFIG["code"]
     timeframe = timeframe or dashboard_settings().default_timeframe
+    limit = limit or dashboard_settings().window(timeframe).load_bars
     data = _cached_load(code, days or CONFIG["days"], need_minutes=timeframe != "1h")
     if data is None:
         runtime = _mock_runtime()
@@ -688,6 +690,7 @@ def api_chart(
             return {"code": code, "timeframe": timeframe,
                     "generated_at": _dashboard_now().isoformat(sep=" "),
                     "bars": [], "gaps": [], "boxes": [], "series": [], "trendlines": [],
+                    "has_more": False, "limit": limit,
                     "supertrend": {"timeframe": "1h", "atr_length": 10, "multiplier": 3.0,
                                    "confirmed_only": True, "data": []},
                     "supertrend_ai": {"timeframe": "15m", "indicator": "LuxAlgo SuperTrend AI",
@@ -701,9 +704,15 @@ def api_chart(
         # Share the hourly view's cutoff so the same historical boxes remain visible.
         visible = bars[bars["timestamp"] >= data["visible"]["timestamp"].iloc[0]].reset_index(drop=True)
         data = {**data, "chart_bars": bars, "visible": visible}
+    # Keep calculation history and drawing source geometry intact. Only the
+    # response window is bounded; never mutate the shared cached view.
+    has_more = len(data['visible']) > limit
+    data = {**data, 'visible': data['visible'].tail(limit).reset_index(drop=True)}
     return {
         "code": code,
         "timeframe": timeframe,
+        "limit": limit,
+        "has_more": has_more,
         "generated_at": _dashboard_now().isoformat(sep=" "),
         "bars": _bars_payload(data),
         "boxes": _boxes_payload(data),
@@ -720,8 +729,9 @@ def api_chart(
 def api_bars(
     code: str | None = None, days: int = Query(default=0, ge=0, le=365),
     timeframe: Timeframe | None = None,
+    limit: int = Query(default=0, ge=0, le=10000),
 ) -> dict:
-    payload = api_chart(code=code, days=days, timeframe=timeframe)
+    payload = api_chart(code=code, days=days, timeframe=timeframe, limit=limit)
     return {k: payload[k] for k in ("code", "timeframe", "generated_at", "bars")}
 
 
@@ -730,8 +740,9 @@ def api_bars(
 def api_boxes(
     code: str | None = None, days: int = Query(default=0, ge=0, le=365),
     timeframe: Timeframe | None = None,
+    limit: int = Query(default=0, ge=0, le=10000),
 ) -> dict:
-    payload = api_chart(code=code, days=days, timeframe=timeframe)
+    payload = api_chart(code=code, days=days, timeframe=timeframe, limit=limit)
     return {k: payload[k] for k in ("code", "generated_at", "boxes")}
 
 
@@ -740,8 +751,9 @@ def api_boxes(
 def api_series(
     code: str | None = None, days: int = Query(default=0, ge=0, le=365),
     timeframe: Timeframe | None = None,
+    limit: int = Query(default=0, ge=0, le=10000),
 ) -> dict:
-    payload = api_chart(code=code, days=days, timeframe=timeframe)
+    payload = api_chart(code=code, days=days, timeframe=timeframe, limit=limit)
     return {k: payload[k] for k in ("code", "generated_at", "series")}
 
 
@@ -891,7 +903,7 @@ def api_trading_margin() -> dict:
 def api_trading_orders() -> list[dict]:
     runtime = _mock_runtime()
     with runtime.lock if runtime else nullcontext():
-        return _trading_service().orders()
+        return _trading_service().orders(current_only=True)
 
 
 @app.post("/api/trading/orders")

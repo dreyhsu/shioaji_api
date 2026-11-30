@@ -50,7 +50,7 @@ class CurveEntryController:
             validate_request(OrderRequest(contract_code, action, quantity, price_type="MKT", order_type="IOC",
                                           simulation=simulation, confirmed=confirmed), service.simulation)
             if not service.auto_entry_enabled():
-                raise ValueError("自動進場已停用，請檢查 config/trading.json")
+                raise ValueError("自動進場已停用，請檢查 config/trading.ini")
             pending = self.snapshot()
             if pending and pending["state"] in {"armed", "submitting"}:
                 raise ValueError("已有啟用或待核對的曲線進場，請先取消或核對")

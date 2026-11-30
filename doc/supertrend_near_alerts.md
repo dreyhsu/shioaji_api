@@ -9,15 +9,18 @@
 
 距離百分比為 `abs(close - ST) / ST * 100`，沿用先前開盤距離計算。只要求收盤在指定側且接近，不要求這根收盤比上一根更高／低；影線觸及但收盤太遠不提醒，收盤已越線不提醒。每個有效新分鐘都檢查，持續符合時依冷卻時間再次通知。
 
-```json
-"supertrend_near": {
-  "enabled": true,
-  "distance_percent": 0.5,
-  "cooldown_minutes": 10
-}
+```ini
+; 設定範例；實際值以對應的 config/*.ini 為準。
+
+[settings]
+
+[supertrend_near]
+enabled = true
+distance_percent = 0.5
+cooldown_minutes = 10
 ```
 
-設定在 `config/alerts.json`；`0.5` 代表 0.5%，不是 50%。ST 為 40,000 時門檻約 200 點。百分比與冷卻時間須為有限非負數；0% 僅碰線通知，冷卻 0 仍每分鐘最多一筆。無效設定保留上一份完整有效設定，透過 `AlertConfig.last_error` 顯示錯誤。設定可熱載入；新增程式需重啟訊號商品 monitor 才生效。
+設定在 `config/alerts.ini`；`0.5` 代表 0.5%，不是 50%。ST 為 40,000 時門檻約 200 點。百分比與冷卻時間須為有限非負數；0% 僅碰線通知，冷卻 0 仍每分鐘最多一筆。無效設定保留上一份完整有效設定，透過 `AlertConfig.last_error` 顯示錯誤。設定可熱載入；新增程式需重啟訊號商品 monitor 才生效。
 
 空頭／多頭分開計算冷卻，沿用持久化 `telegram_alerts` claim，重複輪詢、程序重啟不重發同一分鐘。同方向持續接近時，預設每 10 分鐘最多通知一次。訊息包含商品、趨勢、ST、1m 收盤、距離點數／百分比、門檻及指標／分鐘收定時間（Asia/Taipei）。
 

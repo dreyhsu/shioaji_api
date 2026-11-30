@@ -32,7 +32,7 @@ from service_control import ServiceControl
 from runtime_config import RuntimeConfig, DEFAULT_RUNTIME, skip_mock
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = ROOT / 'config' / 'market_services.json'
+DEFAULT_CONFIG = ROOT / 'config' / 'market_services.ini'
 LOG = logging.getLogger('market_fetcher')
 
 
@@ -44,7 +44,7 @@ def taipei_now():
 @dataclass(frozen=True)
 class FetcherSettings:
     timezone: str = 'Asia/Taipei'
-    calendar_path: str = str(ROOT / 'config' / 'market_calendar.json')
+    calendar_path: str = str(ROOT / 'config' / 'market_calendar.ini')
     scheduled_login_times: tuple[str, ...] = ('08:44', '14:59')
     scheduled_logout_times: tuple[str, ...] = ('13:46', '05:01')
     tick_publish_seconds: float = 1
@@ -89,7 +89,8 @@ class FetcherSettings:
     @classmethod
     def load(cls, path=DEFAULT_CONFIG):
         path = Path(path)
-        values = json.loads(path.read_text(encoding='utf-8-sig'))
+        from config_io import read_config
+        values = read_config(path)
         if not isinstance(values, dict) or set(values) - {item.name for item in fields(cls)}:
             raise ValueError('invalid market services configuration')
         if 'calendar_path' in values:

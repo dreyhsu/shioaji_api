@@ -1,0 +1,10 @@
+﻿order_id,first_observed_at,entry_time_precision,action,quantity,entry_price,exit_price,gross_pnl_twd,entry_source,exit_reason,exit_at,peak_profit_points,breakeven_trigger_points,breakeven_offset_points
+8468d82f-f328-43dc-b476-9f07a4f0e5c5,2026-11-25 08:56:22.215120,adoption_time_only,Buy,2,38697.5,38528.5,-3380.0,external_position,stop,2026-11-25 09:01:14.526331,20.5,,
+7c3ba427-d828-4138-8ca8-e43cefe3fb3d,2026-11-25 08:56:38.062977,adoption_time_only,Buy,1,38684.0,38349.0,-3350.0,external_position,stop,2026-11-25 09:01:26.578644,34.0,,
+e88d4c52-8ce7-4dd3-9c78-689ea6d295e3,2026-11-25 09:18:03.086069,adoption_time_only,Buy,2,38763.0,38229.0,-10680.0,external_position,manual,2026-11-25 09:39:43.572085,125.0,200.0,15.0
+ee102c18-9e99-4d3f-935c-19b955ae7c27,2026-11-25 09:43:10.342784,broker_fill,Sell,2,38018.5,37862.5,3120.0,curve_51,stop,2026-11-25 11:33:31.256896,0.0,200.0,15.0
+44b12308-0e77-4d58-bb6f-6ebb8c210224,2026-11-25 11:42:08.815406,adoption_time_only,Sell,2,37977.0,37946.5,610.0,external_position,stop,2026-11-25 11:53:56.533715,222.0,200.0,15.0
+a21ad7d6-51f0-405d-8843-e03313428d26,2026-11-25 12:31:14.624611,adoption_time_only,Sell,2,37874.0,37869.0,100.0,external_position,stop,2026-11-25 15:02:45.560490,212.0,200.0,15.0
+3c86c55a-848c-4780-8f45-01e6bc04c472,2026-11-25 15:25:24.620320,adoption_time_only,Sell,2,37500.0,37490.0,200.0,external_position,stop,2026-11-25 15:35:09.487135,288.0,200.0,15.0
+307fd259-1634-4ba3-9bf1-695f852992f8,2026-11-25 15:38:00.778225,adoption_time_only,Sell,2,37237.0,36895.0,6840.0,external_position,stop,2026-11-25 20:36:24.499578,571.0,300.0,20.0
+7fc41b24-cf4b-4970-819a-3c52fc4dc8ba,2026-11-25 21:46:34.312182,adoption_time_only,Sell,1,36592.0,36626.0,-340.0,external_position,stop,2026-11-25 22:32:46.513365,245.0,200.0,15.0

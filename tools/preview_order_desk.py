@@ -19,6 +19,7 @@ import dashboard
 import market_health as mh
 from mock_runtime import MockRuntime
 import order_reconciliation as rec
+from config_io import dumps_config
 
 
 def forbidden(*args,**kwargs):
@@ -28,8 +29,8 @@ def forbidden(*args,**kwargs):
 def main():
     shioaji.Shioaji=forbidden
     folder=Path(mkdtemp(prefix='shioaji-orderdesk-preview-'))
-    settings=folder/'trading.json'
-    settings.write_text('{"auto_entry_enabled":true,"auto_exit_enabled":false}',encoding='utf-8')
+    settings=folder/'trading.ini'
+    settings.write_text(dumps_config(dict(auto_entry_enabled=True,auto_exit_enabled=False)),encoding='utf-8')
     runtime=MockRuntime(folder/'preview.db',settings_path=settings)
     service=runtime.service
     day=pd.Timestamp(runtime.now()).normalize()

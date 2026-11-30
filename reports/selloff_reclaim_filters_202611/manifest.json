@@ -1,0 +1,17 @@
+{
+  "implementation_sha256": "8a6591c737adce54aa552fae1dc471ebc826ab6c9b55736e7ef356de80f2b6fd",
+  "baseline_report": "C:\\Users\\Drey\\Documents\\Python_Scripts\\shioaji_api\\reports\\selloff_reclaim_202611",
+  "source_hashes": {
+    "manifest.json": "cf427431d7035a526882148970f40ba5227b0c07d227b5a9a1083dfbc4c8e38c",
+    "input_bars.csv": "f5c4dacbeed3fe2932d94cfa88f2c2329ade2bc714b113f8cb828f42467de011",
+    "calendar_snapshot.ini": "6e4463c413e6103facfe434be90aa90d842484e9663b5c6f75831e88a38989f7",
+    "settings_snapshot.ini": "17527d195d57cdc8fe2a52498f180d23739c9d5e7e9680a4c805e710fd486bb7",
+    "protocol_snapshot.md": "c1dbc287ba2983ca8231053f377c137756c99e1101312c231f19b431a19ef109",
+    "metrics.json": "b7952d8770a97ec72257d226f448de6a70b609bf79079a434fb9fc5bf025a3af",
+    "signals.csv": "3e9b1d57ce83f72d79b4bb5bd3c741999dacb79380ea44d83d5aa7d6c2c9377a",
+    "trades.csv": "00015443b13136290836009b11b94f2e0142c4b149155b0f478595e322ddf1e4"
+  },
+  "settings_sha256": "0b76130e01a6638fd31d9aaa904089214cea017e1c5fbf2f78d7ebe1994962e7",
+  "protocol_sha256": "6cf37b456d0714bf7f0468bdd10bf7821a34f9caab11fbe66363ffa8021d8ddd",
+  "replay": "conda run -n tss python src/evaluate_selloff_reclaim_filters.py --config INPUT/settings_snapshot.ini --baseline-report ORIGINAL_V1_REPORT --protocol INPUT/protocol_snapshot.md --output NEW_OUTPUT"
+}

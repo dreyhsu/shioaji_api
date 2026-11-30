@@ -1,0 +1,20 @@
+{
+  "independent_signals_verified": 15,
+  "independent_trade_fills_and_costs_verified": 30,
+  "identical_replay_files": [
+    "input_bars.csv",
+    "settings_snapshot.ini",
+    "calendar_snapshot.ini",
+    "protocol_snapshot.md",
+    "metrics.json",
+    "trades.csv",
+    "trades_all_runs.csv",
+    "equity.csv",
+    "signals.csv",
+    "signal_decisions.csv",
+    "five_minute_features.csv",
+    "reference_events.csv",
+    "audit.json",
+    "report.html"
+  ]
+}

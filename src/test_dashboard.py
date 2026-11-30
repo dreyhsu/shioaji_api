@@ -238,7 +238,9 @@ def test_box_right_edge_extends_past_the_last_bar(client):
         conn.execute("UPDATE snr_boxes SET right_time = ? WHERE state != 'broken'", (str(last + pd.Timedelta(hours=1)),))
         conn.commit()
     dashboard._LOAD_CACHE.clear()
-    payload = TestClient(dashboard.app).get("/api/chart?code=TMFR1&days=30").json()
+    # Explicit expansion still supports a larger history window; the default
+    # response is now capped at the configured per-timeframe load count.
+    payload = TestClient(dashboard.app).get("/api/chart?code=TMFR1&days=30&limit=10000").json()
     dashboard._LOAD_CACHE.clear()
 
     assert len(payload["bars"]) > 300

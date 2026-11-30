@@ -125,3 +125,51 @@ def test_public_dashboard_config_is_safe_and_defaults_apply(chart, monkeypatch):
     assert not {'host', 'port', 'db_path', 'trade_url', 'cache_seconds'} & public.keys()
     assert client.get('/api/chart').json()['timeframe'] == '5m'
     assert client.get('/api/chart?timeframe=1h').json()['timeframe'] == '1h'
+
+
+@pytest.mark.parametrize('timeframe', ['1m', '5m', '15m', '1h'])
+def test_configured_window_matches_larger_history_and_can_expand(chart, monkeypatch, timeframe):
+    path, minutes, client = chart
+    source = sb.minute_bars_to_interval(minutes, {'1m': 1, '5m': 5, '15m': 15, '1h': 60}[timeframe])
+    anchors = [dict(time=dashboard._epoch(row.timestamp), price=float(row.close))
+               for row in source.iloc[[0, 1, 2]].itertuples()]
+    with db.session(path) as conn:
+        db.insert_trendline(conn, 'TMFR1', anchors, kind='curve', timeframe=timeframe)
+    monkeypatch.setitem(dashboard.CONFIG, 'dashboard_settings', DashboardConfig(
+        timeframes={timeframe: {'load_bars': 17, 'visible_bars': 9}}))
+    query = '/api/chart?timeframe=' + timeframe
+    small = client.get(query).json()
+    reference = client.get(query + '&limit=10000').json()
+    assert small['limit'] == 17 and small['has_more']
+    assert len(small['bars']) == 17
+    assert small['bars'] == reference['bars'][-17:]
+    for series, full in zip(small['series'], reference['series']):
+        assert series['name'] == full['name']
+        assert series['data'] == full['data'][-17:]
+    assert small['supertrend']['data'] == reference['supertrend']['data'][-17:]
+    if timeframe == '15m':
+        assert small['supertrend_ai']['data'] == reference['supertrend_ai']['data'][-17:]
+    expanded = client.get(query + '&limit=34').json()
+    assert len(expanded['bars']) == 34
+    assert expanded['bars'][-17:] == small['bars']
+    assert client.get(query).json()['bars'] == small['bars']  # cache is not truncated/mutated
+    public = client.get('/api/dashboard-config').json()
+    assert public['timeframes'][timeframe] == {'load_bars': 17, 'visible_bars': 9}
+    assert client.get('/api/bars?timeframe=' + timeframe).json()['bars'] == small['bars']
+
+
+@pytest.mark.parametrize('values', [
+    {'load_bars': 0}, {'load_bars': 10001}, {'load_bars': True},
+    {'load_bars': 20, 'visible_bars': 21}, {'visible_bars': 0},
+])
+def test_invalid_timeframe_window_is_rejected(values):
+    with pytest.raises(ValueError):
+        DashboardConfig(timeframes={'1m': values})
+
+
+def test_window_fallback_and_query_validation(chart):
+    assert DashboardConfig(initial_bars=450).window('5m').load_bars == 450
+    assert DashboardConfig(initial_bars=80).window('5m').visible_bars == 80
+    _, _, client = chart
+    for limit in ('-1', '10001', 'bad'):
+        assert client.get('/api/chart?limit=' + limit).status_code == 422

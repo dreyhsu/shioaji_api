@@ -1,7 +1,7 @@
 """Run offline Mock API workflows with a readable result summary.
 
 Uses pytest's existing network/credential guards and temporary database fixtures.
-No server is started; every run uses fixed scenarios independent of mock.json.
+No server is started; every run uses fixed scenarios independent of mock.ini.
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def main(argv=None):
             print(completed.stderr, file=sys.stderr)
     if args.report is not None:
         report = {"success": success, "passed": passed, "total": len(selected),
-                  "mode": "offline_mock_api", "scenario_source": "fixed regression scenarios; independent of config/mock.json",
+                  "mode": "offline_mock_api", "scenario_source": "fixed regression scenarios; independent of config/mock.ini",
                   "pytest_exit_code": completed.returncode, "results": results}
         try:
             args.report.parent.mkdir(parents=True, exist_ok=True)

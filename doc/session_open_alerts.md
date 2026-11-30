@@ -2,7 +2,7 @@
 
 ## 規則
 
-由訊號商品的 monitor 判斷，商品取自 `config/runtime.json` 的 `signal_code`（目前為 TMFR1）。日盤 08:45、夜盤 15:00 使用 Asia/Taipei 時間，實際時段與上一時段依交易日曆確認，包含週末及假日。
+由訊號商品的 monitor 判斷，商品取自 `config/runtime.ini` 的 `signal_code`（目前為 TMFR1）。日盤 08:45、夜盤 15:00 使用 Asia/Taipei 時間，實際時段與上一時段依交易日曆確認，包含週末及假日。
 
 | 開盤前已收定 1h Supertrend | 本時段開盤 | 提醒條件 |
 |---|---|---|
@@ -19,14 +19,17 @@
 
 ## 設定與生效
 
-`config/alerts.json`：
+`config/alerts.ini`：
 
-```json
-"session_open_supertrend": {
-  "enabled": true,
-  "monitor_minutes": 30,
-  "cooldown_minutes": 5
-}
+```ini
+; 設定範例；實際值以對應的 config/*.ini 為準。
+
+[settings]
+
+[session_open_supertrend]
+enabled = true
+monitor_minutes = 30
+cooldown_minutes = 5
 ```
 
 程式更新後需重啟訊號商品的 monitor 才會載入新版邏輯；本次開發沒有自動重啟正式服務。之後這兩個數字及規則開關均可熱載入，在下一輪套用，沿用 `telegram_enabled` 總開關及程序的 `--no-telegram`。Mock 不啟用此提醒。

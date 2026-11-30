@@ -1,0 +1,28 @@
+{
+  "source": "data/tmf.db read-only transaction; local persisted broker evidence, no new broker login",
+  "timezone": "Asia/Taipei",
+  "calendar_2026_11_25": {
+    "gross_pnl": -9750.0,
+    "order_count": 10,
+    "quantity": 17
+  },
+  "new_batches_observed_2026_11_25": {
+    "gross_pnl": -6880.0,
+    "order_count": 9,
+    "quantity": 16
+  },
+  "new_entry_sources": {
+    "curve_batches": 1,
+    "curve_quantity": 2,
+    "external_batches": 8,
+    "external_quantity": 14
+  },
+  "notes": [
+    "Calendar quantity counts exit lots, not entry orders.",
+    "One exit lot assigned to 2026-11-25 belongs to the batch created at 2026-11-24 19:58:14; external reduction was recorded at 2026-11-24 21:04:07.",
+    "External entry timestamps are adoption timestamps; exact intraday entry timestamps are unavailable.",
+    "External_position does not identify which external app or operator submitted the order.",
+    "Manual and core exits also appear as realized reconciliation fills in pnl_fills; position_exit_fills are corroboration, not additional trades.",
+    "Gross P&L excludes fees and taxes. No runtime configuration, service, or live position was changed."
+  ]
+}

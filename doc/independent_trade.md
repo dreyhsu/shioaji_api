@@ -2,7 +2,7 @@
 
 2026-11-24：月份合約底單的 1h SuperTrend 與 Dashboard／monitor 共用已確認無成交區間覆蓋判定。已確認空白不補造價格、不改寫真實分鐘數；可由實際成交及無成交證據完整覆蓋的小時，正常延續指標。未知缺棒仍暫停更新，已儲存停損只收緊；本項實作與指標檢查不等於券商實際沖銷驗收。
 
-模式改由 `config/runtime.json` 控制（預設 Mock），不接受模式命令列參數。整體啟動與設定以 [runtime_and_dashboard.md](runtime_and_dashboard.md) 為準；以下個別服務命令只會在設定為非 Mock 時連線。
+模式改由 `config/runtime.ini` 控制（預設 Mock），不接受模式命令列參數。整體啟動與設定以 [runtime_and_dashboard.md](runtime_and_dashboard.md) 為準；以下個別服務命令只會在設定為非 Mock 時連線。
 2026-11-01。使用 conda `tss`，支援 macOS／Windows；正式部署於 Windows laptop。本次只做離線開發與測試，未登入券商、送單或部署。
 
 ## 所有送單與歷史回補分離（2026-11-24 最新更新）
@@ -11,7 +11,7 @@
 
 曲線突破仍以相鄰完整收定 1 分 K 判斷，沿用保存的來源週期幾何、曲線版本與收盤後 60 秒訊號有效期；缺少必要相鄰棒或控制點時等待新有效訊號，不跨缺棒、不用 tick 直接進場。訊號商品及實際月份合約的即時 tick 均須有效；月份合約不再要求收定 K 或全歷史就緒。API 的 `bars_ready`／`contract_bars_ready` 繼續忠實呈現歷史健康，新增 `curve_entry_ready` 表示即時送單條件，並不保證當下已有突破訊號。
 
-新波段單若無可用 1h ATR，先保存 `atr=0`、固定停損／停利為空及持久化 `managed_pending_atr` 記錄，仍可送單，固定保本／回撤使用有效 tick。後續指標可用時按實際成交均價補上 0.5 ATR 停損及 2 ATR 停利，保留畫線停利選擇、已生效保護及逐單自訂值。使用者儲存風控會取消該單待補預設，重啟不遺失尚待初始化的記錄。
+新波段單若無可用 1h ATR，先保存 `atr=0`、固定停損／停利為空及持久化 `managed_pending_atr` 記錄，仍可送單，固定保本／回撤使用有效 tick。後續指標可用時按實際成交均價及該單保存的 ATR 倍數補上停損／停利（預設 0.5／2），保留畫線停利選擇、已生效保護及逐單自訂值。使用者儲存風控會取消該單待補預設，重啟不遺失尚待初始化的記錄。
 
 新底單若月份合約完整已收定 1h SuperTrend 尚不可算，先保存無固定停損的底單策略；專用 tick 回撤保護照常追蹤。指標恢復且方向與持倉一致時初始化 SuperTrend 停損，保留較緊的既有回撤保護，且不以新停損追溯碰價舊 tick。已有有效指標時仍檢查方向及 tick 是否已越過停損。既有單切換底單仍須逐單確認及有效 SuperTrend，不能因這項改動批次切換。
 
@@ -41,9 +41,9 @@ Windows／conda `tss` 驗證：相關交易、部位、保本與帳務回歸批�
 
 ## 新單預設風控（2026-11-18 使用者更新）
 
-之後的手動／曲線進場管理單，預設啟用兩倍 1h ATR 固定停利、固定保本、獲利回撤保本；固定停損預設為 0.5 倍 1h ATR（2026-11-19 更新）。價格依實際成交均價及合約 tick 對齊，不乘上口數。回撤追蹤從首次確認成交開始，不納入等待成交期間的 tick 極值。明確選擇畫線停利時，仍由該線條取代固定 target；全域自動出場開關及原健康／核對閘門維持有效。
+之後的手動／曲線進場管理單，預設啟用兩倍 1h ATR 固定停利、固定保本、獲利回撤保本；固定停損預設為 0.5 倍 1h ATR（2026-11-19 更新）。2026-11-26 起可在 `config/trading.ini` 的 `[settings]` 設定 `stop_atr_multiplier = 0.5` 與 `target_atr_multiplier = 2.0`，須為有限正數。倍數於新單建立／外部納管時動態讀取並逐單保存，後續成交均價更新及缺 ATR 後補均沿用保存值，修改 INI 不覆寫既有單。無效倍數整對沿用本程序上一份有效值，首次無有效值則用 0.5／2，狀態顯示 `atr_config_error`。價格依實際成交均價及合約 tick 對齊，不乘上口數。回撤追蹤從首次確認成交開始，不納入等待成交期間的 tick 極值。明確選擇畫線停利時，仍由該線條取代固定 target；全域自動出場開關及原健康／核對閘門維持有效。
 
-既有單與已保存的逐單開關不批次改寫。外部 App 接管單仍須保存風控才開始自動管理，Dashboard 草稿預選固定保本與獲利回撤保本，保存前不啟動。固定保本點數與回撤門檻／級距沿用 `config/trading.json`（目前固定保本超過 200 點、保留 10 點，回撤門檻 300 點）。更新後須重啟 trade／Dashboard 並重新整理頁面，新預設才套用至之後建立的單。
+既有單與已保存的逐單開關不批次改寫。外部 App 接管單仍須保存風控才開始自動管理，Dashboard 草稿預選固定保本與獲利回撤保本，保存前不啟動。固定保本點數與回撤門檻／級距沿用 `config/trading.ini`（目前固定保本超過 200 點、保留 10 點，回撤門檻 300 點）。更新後須重啟 trade／Dashboard 並重新整理頁面，新預設才套用至之後建立的單。
 
 ## 所有出場保護改用有效 tick（2026-11-18 使用者更新）
 
@@ -65,7 +65,7 @@ Windows／conda `tss` 驗證：相關交易、部位、保本與帳務回歸批�
 
 callback 僅擷取白名單識別欄位、接收時間並放入最多 1,024 筆的記憶體佇列，設定 wake event；不執行券商 I/O、SQLite 或持有風控鎖。原 `independent-trade` worker 在喚醒後消化事件、讀 SDK cache、保存成交與發布快照。重複／亂序 callback 不直接修改成交，舊世代丟棄；SDK cache 的累計成交口數或已終結狀態若倒退，不覆蓋已確認結果。佇列滿會留下診斷並要求原 worker 補查；不從 callback 下單或重送。
 
-`config/market_health.json` 新增 `pending_order_sync_seconds`，預設 2 秒。只有未終結／未完整確認委託或需要回報修復時採此間隔補查；終結後回到原 `order_sync_seconds`，正常 callback 仍優先讀 cache。既有新倉前強制核對保持不變。喚醒可省去閒置時的 0.5 秒輪詢等待，無法中斷正在等待的 SDK 呼叫，也不改收定 1 分 K 規則。
+`config/market_health.ini` 新增 `pending_order_sync_seconds`，預設 2 秒。只有未終結／未完整確認委託或需要回報修復時採此間隔補查；終結後回到原 `order_sync_seconds`，正常 callback 仍優先讀 cache。既有新倉前強制核對保持不變。喚醒可省去閒置時的 0.5 秒輪詢等待，無法中斷正在等待的 SDK 呼叫，也不改收定 1 分 K 規則。
 
 追蹤使用每 recorder 最多 4,096 筆的記憶體緩衝及短 SQLite 等待；儲存故障／滿載只記診斷 error／dropped，不阻斷送單、通知或登出。`status.latency_health` 顯示緩衝及 callback 資訊。無憑證、帳號或任意 exception／callback 全文；只保存白名單識別及狀態。診斷表目前不自動輪替，需納入 DB 容量管理；來源原始稽核事件維持既有保存規則。
 
@@ -92,9 +92,9 @@ kbar_fetcher（歷史回補） ─┐
                                                     Dashboard 交易指令
 ```
 
-`src/trade.py` 是常駐本機 API，預設 `127.0.0.1:8766`，一個程序、一個券商 session。`trade_service.py` 共用既有委託／成交／部位邏輯，但不註冊行情 callback、不訂閱 tick、不查歷史行情。Dashboard 正式／模擬模式改用 `TradeClient`，不再建立 `TradingService`；`runtime.json` 的 Mock 模式 保留原來完全離線的回放引擎。
+`src/trade.py` 是常駐本機 API，預設 `127.0.0.1:8766`，一個程序、一個券商 session。`trade_service.py` 共用既有委託／成交／部位邏輯，但不註冊行情 callback、不訂閱 tick、不查歷史行情。Dashboard 正式／模擬模式改用 `TradeClient`，不再建立 `TradingService`；`runtime.ini` 的 Mock 模式 保留原來完全離線的回放引擎。
 
-API handler 只寫指令或讀背景快照；所有券商 I/O 由同一背景執行緒依序處理。開啟 Dashboard、查詢訂單／保證金／合約不會額外登入或觸發券商查詢。背景委託狀態 RPC 依 `market_health.json` 的 `order_sync_seconds` 節流（預設 60 秒），其間讀取 SDK 主動回報維護的本機 trade cache；保證金也由背景更新。
+API handler 只寫指令或讀背景快照；所有券商 I/O 由同一背景執行緒依序處理。開啟 Dashboard、查詢訂單／保證金／合約不會額外登入或觸發券商查詢。背景委託狀態 RPC 依 `market_health.ini` 的 `order_sync_seconds` 節流（預設 60 秒），其間讀取 SDK 主動回報維護的本機 trade cache；保證金也由背景更新。
 
 ## 啟動
 
@@ -105,8 +105,8 @@ conda run --no-capture-output -n tss python -X utf8 -u src/trade.py --db data/tm
 conda run --no-capture-output -n tss python -X utf8 -u src/dashboard.py --db data/tmf.db --trade-url http://127.0.0.1:8766
 ```
 
-- 模式從 `config/runtime.json` 讀取；正式環境須在檔案設定 `production` 並設定本機 CA。Dashboard 的模式、DB 路徑、商品代碼必須與 trade 一致，否則拒絕交易指令。
-- `--config` 指向 `config/market_services.json`，控制排程與交易日曆；`--health-config` 控制健康驗證及委託核對間隔；`--settings` 指向自動交易／保本設定。`--no-telegram` 關閉成交通知。
+- 模式從 `config/runtime.ini` 讀取；正式環境須在檔案設定 `production` 並設定本機 CA。Dashboard 的模式、DB 路徑、商品代碼必須與 trade 一致，否則拒絕交易指令。
+- `--config` 指向 `config/market_services.ini`，控制排程與交易日曆；`--health-config` 控制健康驗證及委託核對間隔；`--settings` 指向自動交易／保本設定。`--no-telegram` 關閉成交通知。
 - trade 只允許 loopback 位址、單一 worker，不可使用 reload／多 worker 開出多個 session。健康檔與鎖沿用 `.health/<DB檔名>/trading-<code>.json` 的既有路徑格式，與舊內嵌交易服務互斥。
 - 一般登入窗口為 08:44–13:46、14:59–次日 05:01，仍須經日曆驗證。休息期間 API 常駐且不登入；登出前盡可能核對狀態，不自動平倉、撤單或刪除不明委託。SDK 阻塞可能使實際登出晚於排程。
 - 非預期斷線預設暫停；只有 `trading_reconnect_enabled=true` 才啟用自動重連，啟用前仍須券商模擬驗收。重新登入必須核對券商委託、部位與新鮮 DB 行情。2026-11-02 起，登出結果僅作稽核，不再阻擋後續登入。
@@ -131,34 +131,51 @@ TMFR1 曲線與實際月份合約有不同價格，不能互相當作固定停�
 - 固定停損／停利與固定保本使用月份合約最新已驗證收定 1 分 K，曲線出場使用 TMFR1 的相鄰收定分鐘；獲利回撤保本則使用有效月份合約 tick 計算極值、更新保護價與碰價出場。新成交部位不回用進場前已收定的分鐘；不合成缺少的 K 棒。
 - 2026-11-11：突破進場與逐單畫線停利均可選擇已保存的 1m／5m／15m／1h 直線或曲線，沿用線條來源週期的錨點、種類與投影；多單向下、空單向上穿越時出場，仍以相鄰收定 1 分 K 判斷。Dashboard、獨立 trade 與 Mock 共用種類及幾何；直線不以三點 Bezier 計算。既有 API 的 `curve_id`／`arm_curve` 欄位名稱保留，亦接受直線 ID。進場啟用保留唯一 claim 與送單前版本核對（直線版本含 kind），修改或刪除線條須重新啟用。Telegram 行情提醒與進出場成交通知沿用既有設定及去重，固定停損與 1h ATR 預設不變。
 - 2026-11-10：曲線停利出場允許跨交易日曆確認的正常休市，將上一時段最後一根與下一時段第一根完整收定 1 分 K 視為相鄰交易分鐘（日盤接夜盤、隔夜、週末與假日皆同）。例如多單上一時段收在曲線上方，08:45 跳空至下方且第一根收在線上或下方，待 08:46 收定並同步、行情與券商核對閘門通過後，依剩餘口數送出市價 IOC 平倉；不保證成交在曲線價。空單反向處理，Mock 共用相同邊界判斷。盤中缺棒、缺少前時段最後一根或本時段第一根、漏掉整個交易時段、日曆無法確認時仍拒絕跨棒；不補造價格。進場仍使用時間相隔 1 分鐘的相鄰收定 K 棒，本次不改動進場條件。
-- Dashboard 選取已成交且可編輯的委託後，可在停損／停利調整區設定該筆的「浮盈觸發點數」與「保留獲利點數」，與保本開關、stop／target 一起儲存。兩者接受非負有限數字；未個別設定時沿用 `config/trading.json` 的 100／5 預設，個別設定持久化於 `managed_orders.breakeven_trigger_points`／`breakeven_offset_points`，不影響其他單。浮盈須超過觸發點數才鎖定保護價，多空皆適用並依合約 tick 對齊。已觸發的保本不因提高觸發點數而解除，也不因調低保留點數而放寬既有 stop；提高保留點數可收緊保護價，可能立即出場時沿用確認流程。仍以收定 1 分 K 判斷，參數更新經唯一 ID 指令、風控版本檢查及單一 trade 背景執行緒執行。
+- Dashboard 選取已成交且可編輯的委託後，可在停損／停利調整區設定該筆的「浮盈觸發點數」與「保留獲利點數」，與保本開關、stop／target 一起儲存。兩者接受非負有限數字；未個別設定時沿用 `config/trading.ini` 的 100／5 預設，個別設定持久化於 `managed_orders.breakeven_trigger_points`／`breakeven_offset_points`，不影響其他單。浮盈須超過觸發點數才鎖定保護價，多空皆適用並依合約 tick 對齊。已觸發的保本不因提高觸發點數而解除，也不因調低保留點數而放寬既有 stop；提高保留點數可收緊保護價，可能立即出場時沿用確認流程。仍以收定 1 分 K 判斷，參數更新經唯一 ID 指令、風控版本檢查及單一 trade 背景執行緒執行。
 - 2026-11-18：「獲利回撤保本」逐單勾選並儲存後，使用月份合約有效 tick 追蹤每口最高浮盈：多單使用曾出現的最高 tick 價、空單使用最低 tick 價。達到設定門檻（含，預設 **300 點**）後，依最高浮盈所在區間計算保護獲利＝最高浮盈 ×（1－容許回吐比例），不乘上口數；預設比例及設定方式見下節。保護價按 tick 朝保留更多獲利的方向對齊，與固定保本及手動 stop 取較嚴格者，回撤不放寬。tick 到達或越過本功能保護價時，沿用市價 IOC 平倉，不等待一分 K 收盤。原固定保本、較嚴格的固定 stop、固定 target／曲線出場仍依原收定規則。新抬高的 tick 保護價不與較早的收盤價比較，以免在目前價格仍高於保護價時誤出場。
 - tick fetcher 在 `market_risk_ticks` 批次保存逐筆有效 tick（排除試撮及無效數值），與每秒最新價原子提交；monitor 依來源 DB identity、商品／模式及持久化游標，將仍在新鮮度範圍的新 tick 依序傳入統一 DB。tick 寫入分為最多 256 筆的短交易，最後才將 `market_risk_tick_heads` 可消費序號上界、該商品最新價及來源游標原子發布；交易端只讀發布上界內的 tick，中途故障留下的暫存列不會被提早採用，重試依 tick ID 去重。trade 不讀 acquisition DB、不訂閱券商行情；每單 `managed_profit_lock_ticks` 原子保存消費游標與碰價證據，避免同批資料先衝高／殺低再回彈而漏掉出場。過期、啟用前、亂序、來源 instance／generation 不符的 tick 不作訊號。保護價及極值重啟保留；舊版單缺啟用時間時由升級後首次檢查起追蹤，不補造過去 tick 極值。
 - 保本新增運算不排在原送單前：保留原行情載入、券商核對及曲線進場的順序，接著執行已接受的 Dashboard 指令，再進行保本及保證金查詢。每單每輪最多處理 256 筆 tick，剩餘資料立即喚醒下輪接續，且不會將最新價插到未消費 tick 前。透過接收時間與序號索引跳過過期歷史；讀取及計算不持有寫入鎖，熱路徑不初始化 schema，狀態未變時不新增保本寫入。健康檢查、持久化指令及單一背景執行緒的券商 I/O 約定維持；這是送單流程與工作量限制，實機延遲仍須依 `latency_events` 量測，不能以離線測試宣稱固定毫秒數或零成本。
 - 此功能仍要求新鮮行情、訊號與月份合約 monitor 健康及已收定資料就緒、券商核對與交易時段／自動出場閘門；不必等進場後第一根 K 收盤。行情中斷或停止服務期間不保證捕捉極值／回撤，過期 tick 不補發平倉。資料發布預設每秒一次、monitor 每秒輪詢、trade 背景輪詢仍有延遲；跳空、滑價及行情／券商故障可能使實際獲利低於保留值。需協作重啟 tick fetcher、monitor、trade 與 Dashboard 才完整生效，不自動重啟正式交易程序。兩個 DB 的 tick 紀錄目前不自動清理，須監控磁碟容量。
-- 啟動門檻由 `config/trading.json` 的 `profit_lock_trigger_points` 控制（使用 `--settings` 時讀指定檔案），預設 `300`；各區間使用 `profit_lock_tiers` 設定。新版程式部署／重啟後，日後只改這些設定不必重啟服務；每批 tick 使用同一份完整設定，不在逐筆計算時讀檔。提高門檻不解除已觸發的保護、放寬比例不降低既有 stop；降低門檻或收緊比例時沿用啟用後已追蹤的最高浮盈，於後續有效 tick 檢查套用，必要時立即觸發平倉。Dashboard 從 trade 快照顯示實際門檻、適用區間、回吐比例與保護價，不自行決定出場。
+- 啟動門檻由 `config/trading.ini` 的 `profit_lock_trigger_points` 控制（使用 `--settings` 時讀指定檔案），預設 `300`；各區間使用 `profit_lock_tiers` 設定。新版程式部署／重啟後，日後只改這些設定不必重啟服務；每批 tick 使用同一份完整設定，不在逐筆計算時讀檔。提高門檻不解除已觸發的保護、放寬比例不降低既有 stop；降低門檻或收緊比例時沿用啟用後已追蹤的最高浮盈，於後續有效 tick 檢查套用，必要時立即觸發平倉。Dashboard 從 trade 快照顯示實際門檻、適用區間、回吐比例與保護價，不自行決定出場。
 - 新進場單由交易引擎明確保存 `managed_orders.profit_lock_enabled=1`，包括沿用舊 DB schema 預設為 0 的資料庫；既有單不自動啟用。`profit_lock_peak_points`／`profit_lock_price`／`profit_lock_triggered_at` 保存最高浮盈、保護價及首次觸發時間，重啟後沿用。設定仍經唯一 ID 指令及 `risk_revision` 檢查，舊呼叫省略新開關時保留原設定。已觸發後須先關閉此保本並儲存，再另行放寬 stop；關閉會清除本條件的追蹤狀態但保留既有 stop，重新啟用後重新追蹤。外部 App 完整平倉自動結案時一併停用。
 - 缺少合約收盤資料、報價過期、monitor 未就緒或券商部位／委託不一致時暫停相應動作。手動送單在指令核對與行情閘門通過後執行，無需另等下一根訊號；保存曲線本身不等於啟用交易。
-- 月份合約收定 K 的時效統一使用 `config/market_health.json` 的 `bar_lag_seconds`（目前 180 秒），trade 不另設 60 秒限制；未收定 K 不使用。曲線進場訊號「收盤後超過 60 秒不追單」的規則維持不變。
+- 月份合約收定 K 的時效統一使用 `config/market_health.ini` 的 `bar_lag_seconds`（目前 180 秒），trade 不另設 60 秒限制；未收定 K 不使用。曲線進場訊號「收盤後超過 60 秒不追單」的規則維持不變。
 - 2026-11-18 手動送單改用月份合約有效即時 tick，不等待歷史缺棒回補，也不要求訊號／月份合約的收定 K 就緒。trade 驗證 monitor 的模式、DB、心跳與完成同步時間，以及原 tick fetcher 健康和 quote 的 instance／generation；行情與接收時間須在 `tick_stale_seconds`（目前 10 秒）內，計算風控後送單前再查一次。保留交易時段、券商核對、未知結果、確認與持久化唯一 ID。預設停損停利仍須有既有 1h ATR，不補造缺失指標。Dashboard 以 `manual_order_ready` 逐合約控制手動按鈕；歷史未就緒時提示自動出場保護受影響。曲線自動進場、固定出場與各種保本的資料條件維持原規則。修改後須重啟 trade／Dashboard 並重新整理頁面。
 - 進場／出場沿用送單前持久化 claim；`submitting`／`unknown` 不在重啟或重連後自動重送。
 
 ### 獲利回撤保本設定
 
-`config/trading.json` 中的點數皆為每口相對進場均價的浮盈，不是商品的絕對價格。預設設定：
+`config/trading.ini` 中的點數皆為每口相對進場均價的浮盈，不是商品的絕對價格。預設設定：
 
-```json
-{
-  "profit_lock_trigger_points": 300,
-  "profit_lock_tiers": [
-    {"from_points": 0, "giveback_ratio": 0.5},
-    {"from_points": 500, "giveback_ratio": 0.4},
-    {"from_points": 600, "giveback_ratio": 0.3333333333333333},
-    {"from_points": 800, "giveback_ratio": 0.25},
-    {"from_points": 1000, "giveback_ratio": 0.2},
-    {"from_points": 1500, "giveback_ratio": 0.13333333333333333}
-  ]
-}
+```ini
+; 設定範例；實際值以對應的 config/*.ini 為準。
+
+[settings]
+profit_lock_trigger_points = 300
+
+[profit_lock_tiers.0]
+from_points = 0
+giveback_ratio = 0.5
+
+[profit_lock_tiers.1]
+from_points = 500
+giveback_ratio = 0.4
+
+[profit_lock_tiers.2]
+from_points = 600
+giveback_ratio = 0.3333333333333333
+
+[profit_lock_tiers.3]
+from_points = 800
+giveback_ratio = 0.25
+
+[profit_lock_tiers.4]
+from_points = 1000
+giveback_ratio = 0.2
+
+[profit_lock_tiers.5]
+from_points = 1500
+giveback_ratio = 0.13333333333333333
 ```
 
 - `profit_lock_trigger_points`：開始保護的最低浮盈，預設 300 點，包含等於門檻。門檻前仍追蹤有效 tick 極值，但本功能尚不設保護價。
@@ -188,7 +205,7 @@ TMFR1 曲線與實際月份合約有不同價格，不能互相當作固定停�
 
 trade 在券商確認進場或出場成交口數增加、且交易狀態成功保存後，使用背景執行緒發送 Telegram。支援手動／曲線進場與停損、停利、保本、曲線出場等本服務管理的委託；委託送出、拒絕或取消但未成交不通知為開倉／平倉。部分成交分次通知累計口數，部分平倉顯示剩餘部位，全部平倉才顯示部位已清空。
 
-沿用 `.env` 的 `TELEGRAM_BOT_TOKEN`／`TELEGRAM_CHAT_ID`、`config/alerts.json` 的 `telegram_enabled` 總開關，以及 trade 的 `--no-telegram`。Mock 仍不發送。訊息包含商品、方向、環境、台北時間、券商成交均價與口數；出場另含原因、剩餘口數及每口未扣費價差。實際平倉均價保存於 `managed_orders.avg_exit_price`，未收到成交價格時明示待回報，不以觸發價或最新 tick 代替。未經本服務追蹤的外部委託／其他電腦操作不保證通知。
+沿用 `.env` 的 `TELEGRAM_BOT_TOKEN`／`TELEGRAM_CHAT_ID`、`config/alerts.ini` 的 `telegram_enabled` 總開關，以及 trade 的 `--no-telegram`。Mock 仍不發送。訊息包含商品、方向、環境、台北時間、券商成交均價與口數；出場另含原因、剩餘口數及每口未扣費價差。實際平倉均價保存於 `managed_orders.avg_exit_price`，未收到成交價格時明示待回報，不以觸發價或最新 tick 代替。未經本服務追蹤的外部委託／其他電腦操作不保證通知。
 
 `telegram_alerts` 以 managed order、進場／出場階段、累計成交量持久化去重，事件分別為 `entry_fill`／`exit_fill`，重新啟動或重複回報不重發。通知暫停期間的成交不在恢復開關後補發。傳送與紀錄故障不阻斷下單或出場監控；傳送結果保存在 `ok` 欄位，沿用有限次網路重試，不保證 Telegram 一定送達。
 
@@ -271,13 +288,16 @@ conda run -n tss pytest -q src/test_independent_trade.py src/test_market_fetcher
 
 底單停損來源是所選實際月份合約的完整已收定 1h SuperTrend（ATR 10、倍率 3），不是 TMFR1 價格。建立底單須有有效且方向一致的指標與月份 tick；之後每小時多單只上移、空單只下移。歷史缺棒或暖機不足會顯示更新暫停，既有停損與有效 tick 回撤保護不會因歷史缺棒停用。採用 monitor 小時衍生資料時，核對來源版本、筆數及完整涵蓋範圍；不符則由分鐘資料重建，計算以完整小時內容快取。
 
-底單沒有固定停利，原固定點數保本預設停用。於 `config/trading.json` 加入：
+底單沒有固定停利，原固定點數保本預設停用。於 `config/trading.ini` 加入：
 
-```json
-"core_position": {
-  "profit_lock_trigger_points": 1000,
-  "profit_lock_giveback_ratio": 0.5
-}
+```ini
+; 設定範例；實際值以對應的 config/*.ini 為準。
+
+[settings]
+
+[core_position]
+profit_lock_trigger_points = 1000
+profit_lock_giveback_ratio = 0.5
 ```
 
 門檻為每口最高浮盈，含下限。最高浮盈 1000 點時保護 500 點；1600 點時保護 800 點。`giveback_ratio` 是容許回吐比例，保護獲利為最高浮盈 ×（1－比例），多空價格依合約跳動單位朝較嚴格方向對齊。觸發後仍需有效 tick 碰到保護價才送平倉，不是在 1000 點直接停利。

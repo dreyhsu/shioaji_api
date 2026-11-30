@@ -1,7 +1,7 @@
 """Which Telegram alerts the latest 1-minute bar has earned.
 
 Rules checked on the newest minute's close and each switched on and
-tuned from ``config/alerts.json``:
+tuned from ``config/alerts.ini``:
 
 * ``support_bottom_third``   -- close inside the live support box, in its bottom
   ``zone_max`` (default 1/3).
@@ -32,7 +32,6 @@ Zero shioaji dependency, like ``patterns.py``.
 from __future__ import annotations
 
 import copy
-import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,10 +40,11 @@ from typing import Any
 import pandas as pd
 
 import snr_core as snr
+from config_io import read_config
 import telegram_notify as tg
 import trendline as tl
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "alerts.json"
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "alerts.ini"
 
 RULES = (
     "support_bottom_third",
@@ -158,7 +158,7 @@ class AlertConfig:
             return False
         self._version = version
         try:
-            self.data = merge_config(json.loads(self.path.read_text(encoding="utf-8")))
+            self.data = merge_config(read_config(self.path))
             self.last_error = None
             return True
         except (OSError, ValueError) as error:

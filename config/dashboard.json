@@ -5,6 +5,12 @@
   "default_entry_quantity": 2,
   "history_days": 30,
   "initial_bars": 120,
+  "timeframes": {
+    "1m": { "load_bars": 300, "visible_bars": 120 },
+    "5m": { "load_bars": 300, "visible_bars": 120 },
+    "15m": { "load_bars": 300, "visible_bars": 120 },
+    "1h": { "load_bars": 300, "visible_bars": 120 }
+  },
   "refresh_seconds": 60,
   "cache_seconds": 5,
   "curve_hover_pixels": 8

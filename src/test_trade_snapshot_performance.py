@@ -15,7 +15,8 @@ def test_snapshot_renders_orders_once_then_reads_current_quotes(rig, monkeypatch
     r = rig
     r.runtime.step()
     calls = []
-    def slow_orders():
+    def slow_orders(*, current_only=False):
+        assert current_only
         calls.append(True)
         # Simulate quotes arriving in the unified DB during expensive rendering.
         r.update('2026-10-30 09:02:28', tick=20123)

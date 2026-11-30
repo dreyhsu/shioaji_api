@@ -1,14 +1,14 @@
 """Validated offline mock settings, loaded once at runtime startup."""
 from __future__ import annotations
 
-import json
+from config_io import read_config
 from pathlib import Path
 from typing import Literal
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "mock.json"
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "mock.ini"
 
 
 class Settings(BaseModel):
@@ -99,7 +99,7 @@ def _ignore_comments(fields: dict) -> dict:
 def load_mock_config(path: Path | str | None = None) -> MockConfig:
     path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
     try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_hook=_ignore_comments)
+        data = read_config(path, object_hook=_ignore_comments)
         return MockConfig.model_validate(data)
     except (OSError, ValueError) as error:
         raise ValueError(f"Mock 設定錯誤 {path}: {error}") from error

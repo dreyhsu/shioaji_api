@@ -1,0 +1,25 @@
+{
+  "implementation_sha256": "08d824b998c53f60311d5cb8ece30e674b7c5336a6bab9aa5670cb54b16fd46a",
+  "baseline_report": "C:\\Users\\Drey\\Documents\\Python_Scripts\\shioaji_api\\reports\\selloff_reclaim_202611",
+  "filter_report": "C:\\Users\\Drey\\Documents\\Python_Scripts\\shioaji_api\\reports\\selloff_reclaim_filters_202611",
+  "settings_sha256": "a26b4a829eb51b855b84d4aee6cadcf0f2989c492d463fa5da35bd30b7cf90e8",
+  "protocol_sha256": "6c008b8ba35a6a853603e759463279204c0bd3ac4c9daa1f57396ef9e5abf0fe",
+  "dependency_sha256": {
+    "backtest_selloff_reclaim.py": "ace3a1e630b143ee7026e6e850b4340ce78b14f5952692b39777458b3ea3ef74",
+    "evaluate_selloff_reclaim_filters.py": "8a6591c737adce54aa552fae1dc471ebc826ab6c9b55736e7ef356de80f2b6fd",
+    "session_bars.py": "8d3d7160860f39c1c6505d15a5630f6fb19d16cfdff24271887214383e4b24b4",
+    "config_io.py": "82818b1f9a45d08bf5109e82aa883ef60590afe7084e1a4459d0bf8a8cc36008"
+  },
+  "source_hashes": {
+    "manifest.json": "cf427431d7035a526882148970f40ba5227b0c07d227b5a9a1083dfbc4c8e38c",
+    "input_bars.csv": "f5c4dacbeed3fe2932d94cfa88f2c2329ade2bc714b113f8cb828f42467de011",
+    "settings_snapshot.ini": "17527d195d57cdc8fe2a52498f180d23739c9d5e7e9680a4c805e710fd486bb7",
+    "calendar_snapshot.ini": "6e4463c413e6103facfe434be90aa90d842484e9663b5c6f75831e88a38989f7"
+  },
+  "filter_source_hashes": {
+    "manifest.json": "9386ef4dd19ca49d77a3b14f542dba4a6490e255b0af802702d3653b1a7e5e64",
+    "settings_snapshot.ini": "0b76130e01a6638fd31d9aaa904089214cea017e1c5fbf2f78d7ebe1994962e7",
+    "metrics.json": "3504582c7ef8476cd9d1ec1fcc20ccf68adc765b7dca6bf7975e3729b0116c24"
+  },
+  "replay": "conda run -n tss python src/backtest_selloff_reclaim_fixed_exit.py --config INPUT/settings_snapshot.ini --baseline-report ORIGINAL_V1_REPORT --filter-report ORIGINAL_FILTER_REPORT --protocol INPUT/protocol_snapshot.md --output NEW_OUTPUT"
+}

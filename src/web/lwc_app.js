@@ -38,6 +38,37 @@ let timeframe = TIMEFRAMES.includes(params.get('timeframe')) ? params.get('timef
 let displayedTimeframe = null;
 let chartRequest = 0;
 let switchingTimeframe = false;
+let timeframeWindows = {};
+const loadedLimits = new Map();
+let hasMoreBars = false;
+let loadingOlderBars = false;
+let applyingChart = false;
+
+function updateWindowSettings() {
+  const settings = timeframeWindows[timeframe];
+  INITIAL_BARS = settings.visible_bars;
+  if (!loadedLimits.has(timeframe)) loadedLimits.set(timeframe, settings.load_bars);
+  document.getElementById('recent').title = `顯示最近 ${INITIAL_BARS} 根 K 棒`;
+}
+
+async function loadOlderBars(range) {
+  if (!range || range.from >= -2 || !framed || !hasMoreBars || applyingChart
+      || switchingTimeframe || loadingOlderBars || draw.kind || draw.drag || boxDrag.hit) return;
+  const frame = timeframe;
+  const previous = loadedLimits.get(frame);
+  if (previous >= 10000) return;
+  loadingOlderBars = true;
+  loadedLimits.set(frame, Math.min(10000, previous + timeframeWindows[frame].load_bars));
+  try {
+    await refreshChart();
+  } catch (error) {
+    loadedLimits.set(frame, previous);
+    SNRStatus.setFreshness('較舊 K 棒載入失敗，請再捲動重試', 'bad');
+    console.error(error);
+  } finally {
+    loadingOlderBars = false;
+  }
+}
 
 let chart = null;
 let candles = null;
@@ -161,8 +192,13 @@ function initChart() {
     PANE_PRICE,
   );
 
-  boxes = new BoxesPrimitive({ showLabels: true });
+  boxes = new BoxesPrimitive({ showLabels: true, visible: false });
   candles.attachPrimitive(boxes);
+  const boxesToggle = document.getElementById('sr-boxes-toggle');
+  boxesToggle.checked = false;
+  boxesToggle.addEventListener('change', () => {
+    boxes.setVisible(boxesToggle.checked);
+  });
   gaps = new BoxesPrimitive({ showLabels: false });
   candles.attachPrimitive(gaps);
   supertrend = new SupertrendPrimitive();
@@ -185,6 +221,7 @@ function initChart() {
   chart.subscribeCrosshairMove(onCrosshairMove);
   listenForCurveHover(document.getElementById('chart'));
   chart.timeScale().subscribeVisibleLogicalRangeChange(hideCurveHover);
+  chart.timeScale().subscribeVisibleLogicalRangeChange(loadOlderBars);
   listenForBoxEdits(document.getElementById('chart'));
   listenForTradeLevelEdits(document.getElementById('chart'));
   listenForDrawClicks(document.getElementById('chart'));
@@ -988,8 +1025,8 @@ function setTradeOrder(order) {
   if (Number(tradeOrder.filled_quantity) === 0 && tradeOrder.price_type !== 'LMT') return;
   if (stop === null && entry && Number(tradeOrder.atr) > 0) {
     const direction = tradeOrder.action === 'Buy' ? 1 : -1;
-    stop = entry - direction * 0.5 * Number(tradeOrder.atr);
-    target = entry + direction * 2 * Number(tradeOrder.atr);
+    stop = entry - direction * (tradeOrder.stop_atr_multiplier ?? 0.5) * Number(tradeOrder.atr);
+    target = entry + direction * (tradeOrder.target_atr_multiplier ?? 2) * Number(tradeOrder.atr);
   }
   const specs = {
     entry: {
@@ -1199,6 +1236,7 @@ async function selectTimeframe(next) {
   if (next === timeframe || boxDrag.hit) return;
   const previous = timeframe;
   timeframe = next;
+  updateWindowSettings();
   switchingTimeframe = true;
   setDrawing(null);
   updateTimeframeButtons(true);
@@ -1209,6 +1247,7 @@ async function selectTimeframe(next) {
     history.replaceState(null, '', url);
   } catch (error) {
     timeframe = previous;
+    updateWindowSettings();
     SNRStatus.setFreshness('週期切換失敗，請重試', 'bad');
     console.error(error);
   } finally {
@@ -1226,6 +1265,7 @@ async function refreshChart() {
   if (!chart || draw.drag) return 0;
   const request = ++chartRequest;
   const query = ['timeframe=' + timeframe];
+  query.push('limit=' + loadedLimits.get(timeframe));
   if (CODE) query.push('code=' + encodeURIComponent(CODE));
   if (DAYS) query.push('days=' + DAYS);
   const response = await fetch('/api/chart?' + query.join('&'));
@@ -1235,7 +1275,10 @@ async function refreshChart() {
   if (request !== chartRequest || draw.drag) return;
 
   const switched = displayedTimeframe !== payload.timeframe;
+  const previousFirst = lastBars[0]?.time;
+  const previousRange = chart.timeScale().getVisibleLogicalRange();
   displayedTimeframe = payload.timeframe;
+  hasMoreBars = Boolean(payload.has_more);
   lastBars = payload.bars || [];
   if (draw.kind && draw.anchors.some(anchor => barIndex(anchor.time) < 0)) {
     setDrawing(null);
@@ -1249,53 +1292,61 @@ async function refreshChart() {
   // reset -- and when bars are appended the library either follows the newest
   // bar (if you are parked at the right edge) or compensates the scroll so the
   // bars under the cursor stay put, so there is no visible-range save/restore.
-  candles.setData(lastBars);
-  applySeries(payload.series || []);
-  supertrend.setData(payload.supertrend);
-  supertrendAi.setData(payload.supertrend_ai);
-  supertrendAi.setVisible(supertrendAiEnabled && displayedTimeframe === '15m');
-  document.getElementById('supertrend-ai-control').hidden = displayedTimeframe !== '15m';
-  if (supertrendPriceLabel) {
-    candles.removePriceLine(supertrendPriceLabel);
-    supertrendPriceLabel = null;
-  }
-  const latestTrend = supertrend.latest();
-  if (Number.isFinite(latestTrend?.value)) {
-    supertrendPriceLabel = candles.createPriceLine({
-      price: latestTrend.value, color: latestTrend.direction === 1 ? '#4caf50' : '#ff4054',
-      lineVisible: false, axisLabelVisible: true, title: 'ST 1h',
+  applyingChart = true;
+  try {
+    candles.setData(lastBars);
+    applySeries(payload.series || []);
+    supertrend.setData(payload.supertrend);
+    supertrendAi.setData(payload.supertrend_ai);
+    supertrendAi.setVisible(supertrendAiEnabled && displayedTimeframe === '15m');
+    document.getElementById('supertrend-ai-control').hidden = displayedTimeframe !== '15m';
+    if (supertrendPriceLabel) {
+      candles.removePriceLine(supertrendPriceLabel);
+      supertrendPriceLabel = null;
+    }
+    const latestTrend = supertrend.latest();
+    if (Number.isFinite(latestTrend?.value)) {
+      supertrendPriceLabel = candles.createPriceLine({
+        price: latestTrend.value, color: latestTrend.direction === 1 ? '#4caf50' : '#ff4054',
+        lineVisible: false, axisLabelVisible: true, title: 'ST 1h',
+      });
+    }
+    hideCurveHover();
+    hoverCurves = (payload.trendlines || []).filter(line => ['line', 'curve'].includes(line.kind)).flatMap(line => {
+      const entry = indicators.get('trendline_' + line.id);
+      return entry ? [{...line, series: entry.series, data: entry.spec.data}] : [];
     });
-  }
-  hideCurveHover();
-  hoverCurves = (payload.trendlines || []).filter(line => ['line', 'curve'].includes(line.kind)).flatMap(line => {
-    const entry = indicators.get('trendline_' + line.id);
-    return entry ? [{...line, series: entry.series, data: entry.spec.data}] : [];
-  });
 
-  // After setData: resolving a box's time to a logical index needs the new time
-  // points in place.  An unchanged box payload still has to be re-resolved,
-  // because appending a bar shifts every index.
-  // Mid-drag, the box being dragged belongs to the pointer; the next poll catches up.
-  if (!boxDrag.hit && !boxes.setBoxes(payload.boxes || [])) boxes.refreshIndices();
-  if (!gaps.setBoxes(payload.gaps || [])) gaps.refreshIndices();
+    // After setData: resolving a box's time to a logical index needs the new time
+    // points in place.  An unchanged box payload still has to be re-resolved,
+    // because appending a bar shifts every index.
+    // Mid-drag, the box being dragged belongs to the pointer; the next poll catches up.
+    if (!boxDrag.hit && !boxes.setBoxes(payload.boxes || [])) boxes.refreshIndices();
+    if (!gaps.setBoxes(payload.gaps || [])) gaps.refreshIndices();
 
-  renderLegendRows();
-  renderTrendlineList(payload.trendlines || []);
-  if (!lastBars.length) {
-    document.getElementById('legend-ohlc').textContent = '';
-    framed = false;
-  }
-  if ((!framed || switched) && lastBars.length) {
-    document.getElementById('legend-ohlc').textContent = '';
-    candles.priceScale().applyOptions({ autoScale: true });
-    frameInitialViewport(lastBars.length);
-    framed = true;
-  }
+    renderLegendRows();
+    renderTrendlineList(payload.trendlines || []);
+    if (!lastBars.length) {
+      document.getElementById('legend-ohlc').textContent = '';
+      framed = false;
+    }
+    if ((!framed || switched) && lastBars.length) {
+      document.getElementById('legend-ohlc').textContent = '';
+      candles.priceScale().applyOptions({ autoScale: true });
+      frameInitialViewport(lastBars.length);
+      framed = true;
+    } else if (previousRange && previousFirst !== undefined) {
+      const shifted = lastBars.findIndex(bar => bar.time === previousFirst);
+      if (shifted > 0) chart.timeScale().setVisibleLogicalRange({
+        from: previousRange.from + shifted, to: previousRange.to + shifted,
+      });
+    }
+  } finally { applyingChart = false; }
   return lastBars.length;
 }
 
 async function refresh() {
-  if (switchingTimeframe || !chart) return;
+  if (switchingTimeframe || loadingOlderBars || !chart) return;
   try {
     const stateUrl = '/api/state' + (CODE ? '?code=' + encodeURIComponent(CODE) : '');
     const [stateResponse] = await Promise.all([fetch(stateUrl), refreshChart()]);
@@ -1316,7 +1367,9 @@ async function startDashboard() {
     const settings = await response.json();
     timeframe = TIMEFRAMES.includes(params.get('timeframe')) ? params.get('timeframe') : settings.default_timeframe;
     DAYS = DAYS || settings.history_days;
-    INITIAL_BARS = settings.initial_bars;
+    timeframeWindows = settings.timeframes || Object.fromEntries(TIMEFRAMES.map(frame =>
+      [frame, {load_bars: Math.max(300, settings.initial_bars), visible_bars: settings.initial_bars}]));
+    updateWindowSettings();
     REFRESH_MS = settings.refresh_seconds * 1000;
     curveHoverPixels = settings.curve_hover_pixels;
     document.getElementById('recent').title = `顯示最近 ${INITIAL_BARS} 根 K 棒`;

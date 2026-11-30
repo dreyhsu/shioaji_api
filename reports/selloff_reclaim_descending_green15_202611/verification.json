@@ -1,0 +1,19 @@
+{
+  "raw_minute_background_observations_verified": 15,
+  "unchanged_fifteen_minute_atr_features_verified": 1768,
+  "fills_and_costs_matched_to_independently_verified_prior": 28,
+  "minute_equity_drawdowns_verified": 6,
+  "identical_replay_files": [
+    "settings_snapshot.ini",
+    "protocol_snapshot.md",
+    "manifest.json",
+    "metrics.json",
+    "comparison.csv",
+    "signal_observations.csv",
+    "fifteen_minute_features.csv",
+    "trades_all_runs.csv",
+    "equity_all_runs.csv",
+    "signal_decisions.csv",
+    "report.html"
+  ]
+}

@@ -71,7 +71,7 @@ class TradeClient:
     def margin(self):
         return self._snapshot()['margin']
 
-    def orders(self):
+    def orders(self, *, current_only=True):
         return self._snapshot()['orders']
 
     def auto_entry_enabled(self):

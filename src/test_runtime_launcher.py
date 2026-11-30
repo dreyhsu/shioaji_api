@@ -11,6 +11,7 @@ from dashboard_config import DashboardConfig
 from file_lease import LeaseUnavailable
 from runtime_config import RuntimeConfig
 from service_launcher import Supervisor, service_plan
+from config_io import read_config, dumps_config
 
 pytestmark = pytest.mark.integration
 
@@ -18,8 +19,8 @@ pytestmark = pytest.mark.integration
 def config_file(tmp_path, **values):
     values = {'mode': 'mock', 'unified_db': str(tmp_path / 'unified.db'),
               'acquisition_db': str(tmp_path / 'fetch.db'), **values}
-    path = tmp_path / 'runtime.json'
-    path.write_text(json.dumps(values), encoding='utf-8-sig')
+    path = tmp_path / 'runtime.ini'
+    path.write_text(dumps_config(values), encoding='utf-8-sig')
     return path
 
 
@@ -28,7 +29,7 @@ def test_runtime_defaults_and_relative_paths_do_not_depend_on_cwd(tmp_path, monk
     monkeypatch.chdir(tmp_path.parent)
     config = RuntimeConfig.load(path)
     assert config.mode == 'mock'
-    assert config.dashboard_config == tmp_path / 'dashboard.json'
+    assert config.dashboard_config == tmp_path / 'dashboard.ini'
     assert config.unified_db == tmp_path / 'unified.db'
 
 
@@ -188,7 +189,7 @@ def test_cooperative_launcher_propagates_stop_only_to_owned_child(supervisor):
 def test_prestart_cleanup_failure_prevents_any_new_service(tmp_path, monkeypatch):
     import service_launcher as launcher
     path = config_file(tmp_path)
-    (tmp_path / 'dashboard.json').write_text('{}')
+    (tmp_path / 'dashboard.ini').write_text('[settings]\n')
     calls = []
     monkeypatch.setattr(launcher, 'preflight', lambda *args, **kwargs: calls.append(('preflight', kwargs['ports'])))
     def still_running(config):
@@ -207,9 +208,10 @@ def test_all_children_use_one_frozen_runtime_snapshot(supervisor):
     assert len(paths) == 1
     snapshot = Path(paths.pop())
     assert snapshot != r.owner.path
-    assert json.loads(snapshot.read_text())['mode'] == 'simulation'
+    assert snapshot.suffix == '.ini'
+    assert read_config(snapshot)['mode'] == 'simulation'
     r.owner.path.write_text('{"mode":"mock"}')
-    assert json.loads(snapshot.read_text())['mode'] == 'simulation'
+    assert read_config(snapshot)['mode'] == 'simulation'
 
 
 def test_readiness_rejects_wrong_pid_or_mode(tmp_path):

@@ -9,14 +9,17 @@
 
 以有效即時價格每個 monitor 輪詢週期檢查，不等待 5m 收盤；中線本身不納入形成中的 5m K。等於中線不觸發。這是區域條件，不要求先觀察穿越或連續下跌／上漲；啟動或恢復時，當下有效報價仍符合即可提醒，不補發過去事件。持續符合時可重複提醒，期間離開條件不重設冷卻。
 
-```json
-"supertrend_bollinger_pullback": {
-  "enabled": true,
-  "cooldown_minutes": 30
-}
+```ini
+; 設定範例；實際值以對應的 config/*.ini 為準。
+
+[settings]
+
+[supertrend_bollinger_pullback]
+enabled = true
+cooldown_minutes = 30
 ```
 
-設定在 `config/alerts.json`，下個週期重讀；錯誤保留上一份完整有效設定。冷卻必須是有限非負數。多空方向共用商品／模式／規則的持久化 `telegram_alerts` claim，以本次提醒建立時間計算間隔，保留秒數。例如 15:00:17 提醒後，15:30:17 才能再提醒，且屆時必須仍符合條件。重啟或方向翻轉不重設冷卻；傳送失敗沿用既有 claim，不盲目重送。冷卻設為 0 仍不重送相同時間的 claim。
+設定在 `config/alerts.ini`，下個週期重讀；錯誤保留上一份完整有效設定。冷卻必須是有限非負數。多空方向共用商品／模式／規則的持久化 `telegram_alerts` claim，以本次提醒建立時間計算間隔，保留秒數。例如 15:00:17 提醒後，15:30:17 才能再提醒，且屆時必須仍符合條件。重啟或方向翻轉不重設冷卻；傳送失敗沿用既有 claim，不盲目重送。冷卻設為 0 仍不重送相同時間的 claim。
 
 提醒只檢查本規則需要的資料，不再要求整份歷史 `bars.ready=true`。檢查仍在本輪 monitor 成功同步及提交後執行；報價時間、接收時間、tick fetcher 心跳、模式、DB 路徑、instance／generation 都必須有效，只使用目前有效時段內的報價。歷史健康仍忠實顯示，其他通知及交易規則不因此放寬。
 

@@ -163,7 +163,7 @@
 
     const series = src._series;
     const chart = src._chart;
-    if (!series || !chart) return;
+    if (!src._opts.visible || !series || !chart) return;
 
     const timeScale = chart.timeScale();
     const boxes = src._boxes;
@@ -216,7 +216,7 @@
 
   // ----------------------------------------------------------------- primitive
   function BoxesPrimitive(options) {
-    this._opts = Object.assign({ showLabels: true }, options || {});
+    this._opts = Object.assign({ showLabels: true, visible: true }, options || {});
     this._boxes = [];
     this._chart = null;
     this._series = null;
@@ -227,6 +227,12 @@
     this._active = null; // the box being dragged
   }
 
+  BoxesPrimitive.prototype.setVisible = function (visible) {
+    this._opts.visible = !!visible;
+    this._paneView.update();
+    if (this._requestUpdate) this._requestUpdate();
+  };
+
   // Only the live boxes -- the ones whose right edge is still advancing -- can be
   // reshaped; the rest are history.
   BoxesPrimitive.prototype.isEditable = function (box) { return box.box_type !== 'gap' && !!box.open; };
@@ -235,6 +241,7 @@
   // or 'body', or null.  Edges win over the body, and the grab band is a few px
   // wide so a thin box can still be moved by its body.
   BoxesPrimitive.prototype.hitTest = function (x, y, width) {
+    if (!this._opts.visible) return null;
     const items = this._paneView._items;
     const tol = 5;
     let body = null;
@@ -299,6 +306,7 @@
   // at most one per side -- the same two the side cards report.  They sit within
   // an ATR of recent price, so this widens the scale by a few points at most.
   BoxesPrimitive.prototype.autoscaleInfo = function (startLogical, endLogical) {
+    if (!this._opts.visible) return null;
     let low = Infinity;
     let high = -Infinity;
     for (let i = 0; i < this._boxes.length; i++) {
