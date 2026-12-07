@@ -476,6 +476,30 @@ def test_accepted_order_with_lost_response_is_never_resubmitted(rig):
     assert r.service.orders()[0]['entry_status'] == 'unknown'
 
 
+@pytest.mark.parametrize('attempted', [False, True])
+def test_cancel_preflight_failure_is_distinct_from_uncertain_broker_call(rig, monkeypatch, attempted):
+    from trading import CancelNotSubmitted
+    import order_reconciliation
+    r = rig
+    calls = []
+    def cancel(_):
+        if attempted:
+            calls.append('broker_cancel')
+            raise RuntimeError('broker response lost')
+        raise CancelNotSubmitted('未送出撤單')
+    monkeypatch.setattr(r.service, 'cancel_entry', cancel)
+    r.runtime.submit(Command(id='cancel-preflight', name='cancel_entry', target='old-order'))
+    r.runtime.process_commands()
+    original = r.runtime.command('cancel-preflight')
+    assert original['state'] == ('unknown' if attempted else 'failed')
+    if not attempted:
+        assert original['result']['broker_operation_attempted'] is False
+    with db.read_session(r.path) as conn:
+        assert bool(order_reconciliation.pending_command(conn, 'TMFR1', 'simulation')) == attempted
+    r.runtime.process_commands()
+    assert calls == (['broker_cancel'] if attempted else [])
+
+
 def test_scheduled_logout_does_not_flatten_and_cannot_login_on_holiday(rig):
     r = rig
     request(r)

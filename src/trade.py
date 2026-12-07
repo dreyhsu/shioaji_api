@@ -28,7 +28,7 @@ from runtime_config import RuntimeConfig, DEFAULT_RUNTIME, skip_mock
 from market_fetcher import FetcherSettings, DEFAULT_CONFIG, taipei_now
 from trade_service import IndependentTradingService
 from latency_trace import trace_scope, order_link, link_order
-from trading import RiskConfirmation, RiskConflict
+from trading import RiskConfirmation, RiskConflict, CancelNotSubmitted
 from trading_models import (OrderIn, TradeLevelsIn, TradeCurveIn, TradeCurveSelectionIn,
                             TradeRiskSettingsIn, ContractSubscriptionIn, CurveEntryIn, ExternalPositionIn,
                             ReconciliationPreviewIn, ReconciliationApplyIn, PositionActionIn, CorePositionActionIn)
@@ -60,12 +60,18 @@ class Command(BaseModel):
             if self.payload.keys() - model.model_fields.keys():
                 raise ValueError('指令包含不支援的欄位')
             payload = model.model_validate(self.payload).model_dump()
+            if self.name == 'set_position_role' and payload.get('expected_atr') is None:
+                payload.pop('expected_atr')  # preserve pre-profile command identities
             if self.name in {'place_order','arm_curve'} and payload.get('position_role') == 'swing':
                 payload.pop('position_role')  # preserve pre-upgrade idempotency documents
             if self.name == 'update_risk' and payload.get('profit_lock_enabled') is None:
                 # Keep pre-feature command documents identical across upgrades.
                 # Omission means preserve the setting; explicit False means disable.
                 payload.pop('profit_lock_enabled', None)
+            if self.name == 'update_risk':
+                for key in ('core_profit_lock_trigger_points', 'core_profit_lock_giveback_ratio', 'core_supertrend_enabled'):
+                    if payload.get(key) is None:
+                        payload.pop(key, None)  # keep existing persistent command identities
             return payload
         if self.payload:
             raise ValueError('此指令不接受額外參數')
@@ -241,6 +247,8 @@ class TradeRuntime:
                                 conn.commit()
                         except Exception as error:
                             self.service.latency.error = type(error).__name__
+        except CancelNotSubmitted as error:
+            state, status, result = 'failed', 409, {'detail': str(error), 'broker_operation_attempted': False}
         except reconciliation.Conflict as error:
             state, status, result = 'failed', 409, {'detail': str(error)}
         except (RiskConfirmation, RiskConflict) as error:
@@ -295,7 +303,7 @@ class TradeRuntime:
                         window = s.window()
                     if s._api is not None:
                         commands_processed = s.process_market_update(before_protection=self.process_commands)
-                        if not s._recovery.pending and s._monotonic() - s.last_margin >= s.health_settings.order_sync_seconds:
+                        if not s._recovery.pending and s._monotonic() - s.last_margin >= s.health_settings.margin_sync_seconds:
                             s.last_margin = s._monotonic()
                             s.margin_cache = s.margin()
                 if not commands_processed:

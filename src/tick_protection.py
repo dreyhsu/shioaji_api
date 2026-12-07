@@ -104,7 +104,7 @@ def apply_contract(service, row, limit):
     cursor, last, prices, more = batch
     service._profit_lock_backlog[row['id']] = more
     updated = dict(row)
-    policy = service.positions.policy() if row.get('_core_position') else service._profit_lock_policy()
+    policy = service.positions.order_policy(row) if row.get('_core_position') else service._profit_lock_policy()
     lock_hit = state['hit_at'] if state else None
     new_hit = None
     levels = []

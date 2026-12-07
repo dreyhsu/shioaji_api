@@ -137,7 +137,8 @@ def test_core_supertrend_is_independent_of_swing_atr_multipliers(rig, monkeypatc
     configure(r.service, 4., 5., auto_exit_enabled=False)
     physical = place(r, role='core')
     core = current(r, physical['core_position_id'])
-    assert core['stop_price'] == 19000 and core['target_price'] is None
+    assert core['stop_price'] == 19760 and core['target_price'] == 21200
+    assert (core['stop_atr_multiplier'], core['target_atr_multiplier']) == (2, 10)
 
 
 def test_legacy_schema_migration_keeps_prices_and_original_atr_defaults(tmp_path):

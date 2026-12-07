@@ -195,11 +195,21 @@ footer { color: var(--muted); font-size: 12px; text-align: center; padding: 0 20
 
 .risk-editor { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; padding: 10px; margin: 4px 0 10px; border: 1px solid var(--line); border-radius: 7px; }
 .risk-editor[hidden] { display: none; }
+.risk-editor-heading { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.risk-editor-heading strong { font-size: 13px; }
+.risk-editor-heading button { padding: 6px 12px; cursor: pointer; }
 .risk-editor label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .risk-editor input[type="number"] { width: 115px; }
 .risk-editor input, .risk-editor select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 6px; }
 .risk-editor .risk-check { flex-direction: row; align-items: center; padding-bottom: 6px; }
 .risk-editor input:read-only { opacity: .65; }
+#risk-core-settings { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+#risk-core-settings[hidden] { display: none; }
+#risk-core-settings > label:first-child { flex-direction: row; align-items: center; min-width: 145px; }
+#risk-core-giveback { width: min(320px, 100%); accent-color: var(--accent, #42a5f5); }
+.risk-editor .risk-percent-input { flex-direction: row; align-items: center; }
+.risk-editor .risk-percent-input input { width: 85px; }
+#risk-core-giveback-preview, #risk-core-settings > span:last-child { flex-basis: 100%; font-size: 12px; color: var(--muted); }
 #risk-state { flex-basis: 100%; color: var(--muted); font-size: 12px; }
 #risk-state.bad { color: #ef5350; }
 

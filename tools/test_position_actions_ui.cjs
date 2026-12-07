@@ -36,8 +36,19 @@ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('  function co
   await ctx.positionAction({...order,id:'convert',position_revision:'new-version'},true);
   assert.equal(calls.at(-1).method,'PUT');
   assert.equal(calls.at(-1).url,'/api/trading/positions/convert/core');
-  assert.match(confirmations.at(-1),/取消固定／畫線停利/);
+  assert.match(confirmations.at(-1),/取消畫線停利/);
+  assert.match(confirmations.at(-1),/10 ATR/);
   assert.equal(ctx.state.selectedId,'core_new');
   assert.equal(ctx.positionBusy.size,0);
+  ctx.state.atr=9999;
+  ctx.state.coreEntryAtr=300;
+  ctx.state.coreSupertrends.MONTH={value:41366.32,direction:1,source_time:'2026-12-02 04:00:00'};
+  await ctx.positionAction({...order,id:'short-42092',position_revision:'short-version',
+    avg_fill_price:42092,stop_price:42577,contract_tick:1},true);
+  const conversion=JSON.parse(calls.at(-1).body);
+  assert.equal(conversion.expected_stop_price,42577);
+  assert.equal(conversion.expected_atr,300);
+  assert.match(confirmations.at(-1),/39092/);
+  assert.match(confirmations.at(-1),/方向不同仍可轉換/);
   console.log('Position actions: both roles, confirmation cancellation, double click and core conversion passed');
 })().catch((error)=>{console.error(error);process.exitCode=1;});

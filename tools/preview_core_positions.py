@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
+import math
 import sys
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -23,7 +24,11 @@ def forbidden(*args,**kwargs):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port',type=int,default=8787)
+    parser.add_argument('--core-peak-points',type=float,default=0,
+                        help='Optional synthetic favorable tick move for core Fibonacci UI acceptance')
     args=parser.parse_args()
+    if not math.isfinite(args.core_peak_points) or args.core_peak_points < 0:
+        parser.error('--core-peak-points must be finite and nonnegative')
     shioaji.Shioaji=forbidden
     with TemporaryDirectory(prefix='shioaji-core-preview-') as folder:
         folder=Path(folder)
@@ -37,6 +42,17 @@ def main():
         for role in ('core','swing'):
             service.place_order(dict(contract_code=runtime.broker.contract.symbol,action=action,quantity=1,
                 price=0,price_type='MKT',order_type='IOC',simulation=True,confirmed=True,position_role=role))
+            runtime.sync()
+        if args.core_peak_points:
+            core=service.positions.cores()[0]
+            direction=1 if core['action']=='Buy' else -1
+            extreme=core['avg_fill_price']+direction*args.core_peak_points
+            if extreme <= 0:
+                parser.error('synthetic extreme must be positive')
+            runtime.broker.publish(extreme)
+            runtime.sync()
+            # Pull back from the high-water mark; reference levels must remain.
+            runtime.broker.publish(core['avg_fill_price']+direction*args.core_peak_points*.8)
             runtime.sync()
         dashboard.CONFIG.update(db_path=runtime.db_path,control_db_path=runtime.db_path,code='TMFR1',mode='mock')
         dashboard.app.state.mock_runtime=runtime

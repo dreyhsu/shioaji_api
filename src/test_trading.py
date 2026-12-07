@@ -296,6 +296,20 @@ def test_cancel_uses_cached_trade_without_waiting_for_status_query(fake_service,
     assert cancelled["entry_status"] == "Cancelled"
 
 
+def test_cancel_missing_original_trade_does_not_attempt_broker_cancel(fake_service):
+    service, api, _ = fake_service
+    result = service.place_order({
+        "confirmed": True, "simulation": True, "contract_code": "TMF202611",
+        "action": "Buy", "quantity": 1, "price": 46270,
+        "price_type": "LMT", "order_type": "ROD",
+    })
+    api.trades.clear()
+    with pytest.raises(trading.CancelNotSubmitted, match="未送出撤單"):
+        service.cancel_entry(result['id'])
+    assert api.cancelled == []
+    assert service._active_order(result['id'])['entry_status'] == result['entry_status']
+
+
 def test_fill_during_cancel_remains_an_active_position(fake_service, monkeypatch):
     service, api, _ = fake_service
     result = service.place_order({

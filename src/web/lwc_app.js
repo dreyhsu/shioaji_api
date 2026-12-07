@@ -981,6 +981,8 @@ function tradeLevelAutoscaleInfo(original) {
     .map(Number).filter(Number.isFinite);
   const entry = Number(tradeOrder.avg_fill_price || tradeOrder.price);
   if (Number.isFinite(entry) && entry > 0) levels.push(entry);
+  const fibonacci = window.CoreFibonacci?.model(tradeOrder);
+  if (fibonacci) levels.push(fibonacci.extreme);
   if (!levels.length) return info;
   return {
     ...info,
@@ -1001,7 +1003,7 @@ function setTradeOrder(order) {
     : null;
   const changed = !tradeOrder || !next || tradeOrder.id !== next.id;
   const scaleKey = next
-    ? [next.id, next.filled_quantity, next.exit_filled_quantity, next.price, next.avg_fill_price, next.stop_price, next.target_price, next.curve_price].join('|')
+    ? [next.id, next.filled_quantity, next.exit_filled_quantity, next.price, next.avg_fill_price, next.stop_price, next.target_price, next.curve_price, next.position_role, next.profit_lock_peak_points].join('|')
     : null;
   const scaleChanged = scaleKey !== tradeLevelScaleKey;
   if (changed) clearTradePriceLines();

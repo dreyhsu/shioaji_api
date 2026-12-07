@@ -41,6 +41,10 @@ class HealthSettings:
     heartbeat_seconds: float = 180
     order_sync_seconds: float = 60
     pending_order_sync_seconds: float = 2
+    position_sync_seconds: float = 600
+    accounting_retry_seconds: float = 60
+    margin_sync_seconds: float = 900
+    realized_sync_seconds: float = 900
     operation_timeout_seconds: float = 120
     api_timeout_ms: int = 30000
     recovery_failure_threshold: int = 2

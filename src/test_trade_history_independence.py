@@ -180,7 +180,8 @@ def test_core_can_open_and_protect_before_supertrend_initialization(rig, monkeyp
     source = place(r, role='core', side=side)
     identity = source['core_position_id']
     row = current(r, identity)
-    assert row['stop_price'] is None and row['supertrend_error']
+    assert row['stop_price'] == 20000-direction*240 and row['supertrend_error']
+    assert row['target_price'] == 20000+direction*1200
     r.update('2026-10-30 09:03:03', tick=20000+direction*1000)
     pending_history(r)
     r.runtime.step()
@@ -198,6 +199,7 @@ def test_core_can_open_and_protect_before_supertrend_initialization(rig, monkeyp
 def test_core_without_any_stop_can_be_closed_manually(rig, monkeypatch):
     r = rig
     setup_core(r, monkeypatch)
+    monkeypatch.setattr(r.service, '_risk_context', lambda code: (_ for _ in ()).throw(RuntimeError('no ATR')))
     monkeypatch.setattr(r.service.positions, 'supertrend', lambda code: (_ for _ in ()).throw(ValueError('no hour')))
     source = place(r, role='core')
     row = current(r, source['core_position_id'])

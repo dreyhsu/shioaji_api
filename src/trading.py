@@ -44,6 +44,10 @@ TICK_STALE_SECONDS = 10
 MONITOR_INTERVAL_SECONDS = 0.5
 
 
+class CancelNotSubmitted(ValueError):
+    """A cancellation was rejected before any broker mutation was attempted."""
+
+
 class RiskConflict(ValueError):
     """The editor's snapshot is no longer current."""
 
@@ -292,7 +296,7 @@ class TradingService:
     def _profit_lock_policy(self, row=None) -> ProfitLockPolicy:
         """Reload a whole policy, retaining the last valid policy on edit/read errors."""
         if row and row.get('_core_position'):
-            return self.positions.policy()
+            return self.positions.order_policy(row)
         previous = getattr(self, '_profit_lock_valid', (None, ProfitLockPolicy()))
         try:
             raw = self.settings_path.read_text(encoding='utf-8-sig')
@@ -608,9 +612,8 @@ class TradingService:
         """Only the broker worker reads accounting; throttle unresolved mismatches."""
         if (not callable(getattr(self._api, 'list_profit_loss', None))
                 or not callable(getattr(self._api, 'list_profit_loss_detail', None))
-                or self._monotonic() - self._last_external_sync < max(5, self.health_settings.order_sync_seconds)):
+                or self._monotonic() - self._last_external_sync < self.health_settings.realized_sync_seconds):
             return
-        self._last_external_sync = self._monotonic()
         with db.read_session(self.db_path) as conn:
             if pending_command(conn, self.code, 'simulation' if self.simulation else 'production'):
                 return
@@ -618,6 +621,11 @@ class TradingService:
                 JOIN pnl_order_metadata m ON m.order_id=o.id WHERE o.code=? AND o.simulation=?
                 AND o.external_exit_quantity>0 AND m.exit_error='broker_position_sync_pending_realized_detail' ''',
                 (self.code,int(self.simulation)))}
+            expected = position_totals(rows)
+            lot_check = getattr(self, '_broker_lots_mismatch', None)
+            if (not pending and not any(quantity > actual.get(pair, 0) for pair, quantity in expected.items())
+                    and not (callable(lot_check) and lot_check(rows))):
+                return  # no missing position or execution details to reconcile
             rows = list({**{row['id']:row for row in rows},**pending}.values())
             history = [dict(row) for row in conn.execute('''SELECT * FROM managed_orders
                 WHERE simulation=? AND filled_quantity>0''', (int(self.simulation),))]
@@ -632,6 +640,7 @@ class TradingService:
         dates = [fill['fill_date'] for row in rows for fill in fills.get(row['id'], [])]
         if not dates:
             return
+        self._last_external_sync = self._monotonic()  # only actual attempts start the cooldown
         account = self._api.futopt_account
         key = er.account_key(account)
         today = self._now().date().isoformat()
@@ -1180,7 +1189,7 @@ class TradingService:
         updates = {}
         if peak != float(row.get('profit_lock_peak_points') or 0):
             updates['profit_lock_peak_points'] = peak
-        policy = (self.positions.policy() if row.get('_core_position') else self._profit_lock_policy()) if policy is None else policy
+        policy = (self.positions.order_policy(row) if row.get('_core_position') else self._profit_lock_policy()) if policy is None else policy
         if not row.get('profit_lock_triggered_at'):
             if peak < policy.trigger_points:
                 return updates
@@ -1643,6 +1652,7 @@ class TradingService:
             **self.profit_lock_settings(),
             "curve_entry": self.curve_entry.snapshot(),
             "core_supertrends": self.positions.preview(),
+            "core_entry_atr": self.positions.core_entry_atr(),
             "core_position": self.positions.policy().public(),
             "core_config_error": self.positions.config_error,
             "position_error": self.positions.error,
@@ -1844,8 +1854,9 @@ class TradingService:
         if price_type == "LMT" and price <= 0:
             raise ValueError("依最小跳動單位調整後限價必須大於 0")
         self._validate_order_market(canonical_code)
-        core_stop, core_st = self.positions.initial_stop(canonical_code, action,
-            allow_pending=getattr(self, 'allow_pending_indicators', False)) if role == 'core' else (None, None)
+        # Core ATR locks at the first confirmed fill; trend direction never
+        # prevents entry. No unfilled limit price is used to invent protection.
+        core_stop, core_st = None, None
         if role == 'core' and curve_id is not None:
             raise ValueError('底單使用 SuperTrend 與回撤保本，不接受停利曲線')
         preview_price = price if price_type == "LMT" else None
@@ -1946,18 +1957,28 @@ class TradingService:
         return self._fresh_risk_quote(row)
 
     @risk_locked
-    def update_risk_settings(self, row_id: str, *, curve_id: int | None, stop_price: float,
+    def update_risk_settings(self, row_id: str, *, curve_id: int | None, stop_price: float | None,
                              target_price: float | None, breakeven_enabled: bool,
                              risk_revision: int, confirmed: bool = False,
                              breakeven_trigger_points: float | None = None,
                              breakeven_offset_points: float | None = None,
-                             profit_lock_enabled: bool | None = None) -> dict:
+                             profit_lock_enabled: bool | None = None,
+                             core_profit_lock_trigger_points: float | None = None,
+                             core_profit_lock_giveback_ratio: float | None = None,
+                             core_supertrend_enabled: bool | None = None) -> dict:
         strategy=self.positions.lookup(row_id)
         if strategy and strategy.get('_core_position'):
             return self.positions.update_risk(row_id,curve_id=curve_id,stop_price=stop_price,target_price=target_price,
                 breakeven_enabled=breakeven_enabled,profit_lock_enabled=profit_lock_enabled,
-                risk_revision=risk_revision,confirmed=confirmed)
+                risk_revision=risk_revision,confirmed=confirmed,
+                core_profit_lock_trigger_points=core_profit_lock_trigger_points,
+                core_profit_lock_giveback_ratio=core_profit_lock_giveback_ratio,
+                core_supertrend_enabled=core_supertrend_enabled)
+        if any(value is not None for value in (core_profit_lock_trigger_points, core_profit_lock_giveback_ratio, core_supertrend_enabled)):
+            raise ValueError('底單專用風控參數不能套用至波段單')
         row = self._editable_risk_order(row_id)
+        if stop_price is None:
+            raise ValueError('波段單須提供 Stop 價格')
         if profit_lock_enabled is None:
             profit_lock_enabled = bool(row.get('profit_lock_enabled'))
         elif not isinstance(profit_lock_enabled, bool):
@@ -2154,7 +2175,7 @@ class TradingService:
         if trade is None:
             trade = self._trades_by_id().get(str(row["entry_trade_id"]))
         if trade is None:
-            raise RuntimeError("無法取得券商委託狀態，為避免誤取消，請稍後重試")
+            raise CancelNotSubmitted("目前券商 session 查無原委託，未送出撤單；請至委託與結案管理核對原委託終態")
         self._persist_trade_state(row_id, entry=trade)
         # A fill or external cancellation can arrive after the UI snapshot.
         terminal = {"Filled", "Cancelled", "Failed", "Rejected"}
@@ -2220,6 +2241,10 @@ class TradingService:
             "id", "code", "contract_code", "action", "quantity", "filled_quantity",
             "avg_fill_price", "price", "price_type", "order_type", "atr", "stop_price",
             "stop_atr_multiplier", "target_atr_multiplier",
+            "core_risk_version", "core_atr_locked_at", "core_atr_error", "core_fixed_entry_price",
+            "core_stop_manual", "core_manual_stop_price", "core_target_manual", "core_supertrend_enabled",
+            "core_base_stop_price",
+            "core_profit_lock_trigger_points", "core_profit_lock_giveback_ratio",
             "target_price", "curve_id", "auto_exit", "simulation", "entry_trade_id",
             "curve_check_from", "contract_tick", "breakeven_enabled", "breakeven_triggered_at", "breakeven_price", "risk_revision",
             "profit_lock_enabled", "profit_lock_peak_points", "profit_lock_triggered_at", "profit_lock_price",
@@ -2232,7 +2257,7 @@ class TradingService:
         item.update(self._order_breakeven_settings(row))
         item.update(stop_atr_multiplier=row.get('stop_atr_multiplier', 0.5),
                     target_atr_multiplier=row.get('target_atr_multiplier', 2.0))
-        policy = self.positions.policy() if row.get('_core_position') else self._profit_lock_policy()
+        policy = self.positions.order_policy(row) if row.get('_core_position') else self._profit_lock_policy()
         item.update(policy.public())
         item.update(policy.order_settings(float(row.get('profit_lock_peak_points') or 0)))
         item['profit_lock_config_error'] = self.positions.config_error if row.get('_core_position') else self._profit_lock_config_error

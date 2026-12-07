@@ -19,6 +19,13 @@ def evidence(r, opened, *, seqno='entry-1', legacy=False, entry_prices=None, cov
     if not legacy:
         trade.order.seqno = 'platform-' + seqno
         trade.order.ordno = seqno
+    else:
+        # MockBroker now supplies IDs for every new order. A legacy fixture
+        # must explicitly remove both the SDK fields and the persisted identity.
+        trade.order.seqno = trade.order.ordno = ''
+        with db.session(r.path) as conn:
+            conn.execute('DELETE FROM broker_order_identities WHERE order_id=?', (opened,))
+            conn.commit()
     r.service._sync_managed_orders(force=True)
     row = rows(r)[opened]
     prices = entry_prices or [20000] * row['filled_quantity']
@@ -173,7 +180,7 @@ def test_repeated_external_partial_then_full_close_is_cumulative_and_restart_saf
     for quantity in (2, 3):
         install(r, records[:quantity])
         r.broker.position = -(3 - quantity)
-        r.mono[0] += 61
+        r.mono[0] += service.health_settings.realized_sync_seconds + 1
         service._sync_managed_orders(force=True)
         assert service._broker_ready and rows(r)[opened]['external_exit_quantity'] == quantity
     with db.read_session(r.path) as conn:
@@ -219,7 +226,7 @@ def test_realized_query_failure_is_throttled_and_recovers(rig):
         r.service._sync_managed_orders(force=True)
     assert len(calls) == 1 and rows(r)[opened]['active'] == 1
     install(r, records)
-    r.mono[0] += 61
+    r.mono[0] += r.service.health_settings.realized_sync_seconds + 1
     r.service._sync_managed_orders(force=True)
     assert r.service._broker_ready and rows(r)[opened]['active'] == 0
 

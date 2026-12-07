@@ -6,7 +6,8 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../src/web/trading.js'), 'utf8');
 const elements = new Map();
 const get = (id) => {
-  if (!elements.has(id)) elements.set(id, { value: '', textContent: '' });
+  if (!elements.has(id)) elements.set(id, { value: '', textContent: '', querySelector:()=>null,
+    classList:{toggle(){},add(){},remove(){}} });
   return elements.get(id);
 };
 const ctx = { state: {}, $: get, number: String, selectedContract: () => ({ code: 'TMFK6' }), renderEntry() {}, busy: false };

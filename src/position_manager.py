@@ -185,6 +185,14 @@ class PositionManager:
             self.config_error = 'settings_unavailable' if isinstance(error, OSError) else 'invalid_config'
         return self._policy_valid[1]
 
+    def order_policy(self, row, *, default=None):
+        """Use saved per-position overrides, otherwise keep dynamic core defaults."""
+        default = self.policy() if default is None else default
+        return ProfitLockPolicy.from_config(dict(
+            profit_lock_trigger_points=row.get('core_profit_lock_trigger_points', default.trigger_points),
+            profit_lock_tiers=[dict(from_points=0, giveback_ratio=row.get(
+                'core_profit_lock_giveback_ratio', default.tiers[0][1]))]))
+
     def supertrend(self, contract_code):
         """Cache closed-hour inputs, not a moving partial hour or display series."""
         code = getattr(self.s, 'bar_codes', {}).get(contract_code, contract_code)
@@ -255,8 +263,6 @@ class PositionManager:
                 raise
             return None, None
         direction = 1 if action == 'Buy' else -1
-        if result['direction'] != direction:
-            raise ValueError('底單方向須與月份合約已收定 1h SuperTrend 一致')
         quote = self.s._fresh_risk_quote({'contract_code': contract_code})
         if quote is None or direction * (quote - result['value']) <= 0:
             raise ValueError('底單缺少有效月份 tick，或行情已越過 SuperTrend 停損')
@@ -264,6 +270,110 @@ class PositionManager:
         if not math.isfinite(tick) or tick<=0 or not math.isfinite(result['value']) or result['value']<=0:
             raise ValueError('底單 SuperTrend 價格或合約跳動單位無效')
         return align_tick(result['value'], tick, direction), result
+
+    def core_entry_atr(self):
+        """Authoritative preview shared with order execution, cached by data revision."""
+        with db.read_session(self.s.db_path) as conn:
+            revision = conn.execute('SELECT revision FROM market_data_versions WHERE code=?', (self.s.code,)).fetchone()
+        token = (revision[0] if revision else None, pd.Timestamp(self.s._now()).floor('min'))
+        cached = getattr(self, '_core_atr_cache', None)
+        if cached is None or cached[0] != token:
+            try:
+                value = float(self.s._entry_atr())
+            except (RuntimeError, ValueError):
+                value = 0.
+            self._core_atr_cache = token, value if math.isfinite(value) and value > 0 else 0.
+        return self._core_atr_cache[1]
+
+    def atr_core_levels(self, row, *, lock_atr=False):
+        """New core profile: freeze ATR once, retain tighter saved protection."""
+        from trading import align_tick
+        row = dict(row)
+        if not row.get('avg_fill_price'):
+            return row
+        direction = 1 if row['action'] == 'Buy' else -1
+        atr = float(row.get('atr') or 0)
+        if not row.get('core_atr_locked_at') and lock_atr:
+            atr = self.core_entry_atr()
+            if math.isfinite(atr) and atr > 0:
+                row.update(atr=atr, core_atr_locked_at=mh.iso(self.s._now()))
+        if not row.get('core_atr_locked_at'):
+            row['core_atr_error'] = '1h ATR 待初始化；保留既有停損，回撤保護仍使用有效 tick'
+            return row
+        tick = float(row.get('contract_tick') or 1)
+        entry = float(row['avg_fill_price'])
+        stop = (row.get('core_manual_stop_price') if row.get('core_stop_manual')
+                else align_tick(entry - direction * 2 * atr, tick, direction))
+        base = self.base_stop(row)
+        if base is not None:
+            stop = max(stop, base) if direction > 0 else min(stop, base)
+        row['core_base_stop_price'] = stop
+        for floor in (row.get('stop_price'), row.get('breakeven_price'), row.get('profit_lock_price')):
+            if floor is not None:
+                stop = max(stop, floor) if direction > 0 else min(stop, floor)
+        row.update(stop_price=stop, target_price=(row.get('target_price') if row.get('core_target_manual')
+                   else align_tick(entry + direction * 10 * atr, tick)),
+                   core_atr_error=None, core_fixed_entry_price=entry)
+        return row
+
+    def atr_core_supertrend(self, row):
+        """Only a matching trend tightens the ATR core; the ATR buffer is frozen."""
+        from trading import align_tick
+        row = dict(row)
+        if not row.get('core_atr_locked_at') or row.get('core_supertrend_enabled') is False:
+            return row
+        try:
+            st = self.supertrend(row['contract_code'])
+            direction = 1 if row['action'] == 'Buy' else -1
+            row['supertrend'] = st
+            if st['direction'] != direction:
+                row['supertrend_error'] = '1h SuperTrend 方向不同，保留既有停損與固定停利'
+                return row
+            value = float(st['value']) - direction * row['atr']
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError('SuperTrend 加 ATR 緩衝後停損價格無效')
+            candidate = align_tick(value, float(row.get('contract_tick') or 1), direction)
+            base = self.base_stop(row)
+            row['core_base_stop_price'] = candidate if base is None else max(base, candidate) if direction > 0 else min(base, candidate)
+            stop = row.get('stop_price')
+            row.update(stop_price=candidate if stop is None else max(stop, candidate) if direction > 0 else min(stop, candidate),
+                       supertrend_error=None)
+        except ValueError as error:
+            row['supertrend_error'] = str(error)
+        return row
+
+    def base_stop(self, row):
+        """Older cores kept hourly/manual stop history separate from tick locks."""
+        if 'core_base_stop_price' in row:
+            return row['core_base_stop_price']
+        if row.get('profit_lock_price') is not None and row.get('profit_lock_price') == row.get('stop_price'):
+            with db.read_session(self.s.db_path) as conn:
+                level = conn.execute('SELECT price FROM core_stop_levels WHERE core_id=? ORDER BY effective_at DESC LIMIT 1',
+                                     (row['id'],)).fetchone()
+            if level:
+                return level['price']
+            return None
+        return row.get('stop_price')
+
+    def save_atr_core_levels(self, conn, row, previous):
+        """Publish new prices with activation times, without repricing older ticks."""
+        now = mh.iso(self.s._now())
+        changed = any(row.get(key) != previous.get(key) for key in
+                      ('stop_price', 'target_price', 'core_atr_locked_at'))
+        if changed:
+            row.update(previous_stop_price=previous.get('stop_price'), stop_effective_at=now,
+                       risk_revision=int(previous.get('risk_revision') or 0) + 1, updated_at=now)
+            if row.get('target_price') != previous.get('target_price'):
+                conn.execute('INSERT OR REPLACE INTO managed_deferred_risk VALUES (?,?,?,?)',
+                             (row['id'], now, previous.get('stop_price'), previous.get('target_price')))
+            if row.get('stop_price') is not None:
+                conn.execute('INSERT OR REPLACE INTO core_stop_levels VALUES (?,?,?)',
+                             (row['id'], now, row['stop_price']))
+            self._event(conn, row['id'], 'core_atr_levels_updated', atr=row['atr'],
+                        atr_locked_at=row.get('core_atr_locked_at'), stop_price=row.get('stop_price'),
+                        target_price=row.get('target_price'), previous_stop=previous.get('stop_price'),
+                        previous_target=previous.get('target_price'))
+        save_core(conn, row)
 
     def preview(self):
         results = {}
@@ -333,7 +443,7 @@ class PositionManager:
             raise KeyError('找不到管理部位')
         return self.describe(row)
 
-    def create_core(self, source, stop, st, *, conversion=False):
+    def create_core(self, source, stop, st, *, conversion=False, risk_preview=None):
         from trading import RiskConflict
         existing=self.lookup(source['id'])
         if existing and existing.get('_core_position'):
@@ -343,7 +453,9 @@ class PositionManager:
         origin_row=self.s._active_order(origin)
         row = dict(source, id=source['id'] if existing else 'core_' + uuid.uuid4().hex, origin_order_id=origin,
             account_key=self.account_key(),
-            position_role='core', order_origin='core_strategy', stop_price=stop, target_price=None,
+            position_role='core', order_origin='core_strategy', stop_price=source.get('stop_price') if conversion else None, target_price=None,
+            core_risk_version=2, atr=0., core_atr_locked_at=None, core_atr_error=None,
+            stop_atr_multiplier=2., target_atr_multiplier=10.,
             curve_id=None, curve_armed=0, breakeven_enabled=0, profit_lock_enabled=1,
             profit_lock_peak_points=0., profit_lock_price=None, profit_lock_triggered_at=None,
             profit_lock_started_at=now if source.get('avg_fill_price') is not None else None,
@@ -359,10 +471,15 @@ class PositionManager:
             floors = [source.get('breakeven_price'), source.get('profit_lock_price')]
             for floor in floors:
                 if floor is not None:
-                    row['stop_price'] = max(row['stop_price'], floor) if row['action'] == 'Buy' else min(row['stop_price'], floor)
+                    row['stop_price'] = floor if row['stop_price'] is None else max(row['stop_price'], floor) if row['action'] == 'Buy' else min(row['stop_price'], floor)
         if not row.get('avg_fill_price') or not math.isfinite(row['avg_fill_price']) or row['avg_fill_price']<=0:
             row['avg_fill_price']=None
             row['profit_lock_started_at']=None
+        row['core_base_stop_price'] = row.get('stop_price')
+        if risk_preview is not None:
+            row.update(atr=risk_preview.get('atr', 0.), core_atr_locked_at=risk_preview.get('core_atr_locked_at'))
+        row = self.atr_core_supertrend(self.atr_core_levels(row, lock_atr=True))
+        row.update(previous_stop_price=row['stop_price'])
         with closing(db.connect(self.s.db_path)) as conn, conn:
             if existing:
                 save_core(conn,row)
@@ -376,11 +493,14 @@ class PositionManager:
             conn.execute('INSERT OR REPLACE INTO managed_tick_risk_rules VALUES (?,?)',(row['id'],now))
             conn.execute('DELETE FROM managed_tick_exit_hits WHERE order_id=?',(row['id'],))
             conn.execute('DELETE FROM managed_profit_lock_ticks WHERE order_id=?',(row['id'],))
+            if conversion:
+                conn.execute('DELETE FROM managed_pending_atr WHERE order_id=?', (origin,))
             self._event(conn, row['id'], 'core_created', origin_order_id=source['id'], stop_price=row['stop_price'],
-                        source=st, conversion=conversion)
+                        source=row.get('supertrend'), conversion=conversion, core_risk_version=2,
+                        atr=row['atr'], atr_locked_at=row.get('core_atr_locked_at'), target_price=row.get('target_price'))
         return row
 
-    def convert(self, identity, *, position_revision, confirmed=False, expected_stop_price=None, supertrend_source_time=None):
+    def convert(self, identity, *, position_revision, confirmed=False, expected_stop_price=None, expected_atr=None, supertrend_source_time=None):
         from trading import RiskConflict, RiskConfirmation
         row = self.resolve(identity)
         if row['position_revision'] != position_revision:
@@ -392,17 +512,17 @@ class PositionManager:
             raise RiskConflict('此部位已有平倉流程，不能切換底單')
         if remaining(row) <= 0 or row['entry_status'] not in TERMINAL:
             raise ValueError('既有單須有已確認部位，且進場委託已結束才能切換底單')
-        stop, st = self.initial_stop(row['contract_code'], row['action'])
-        effective=stop
-        for floor in (row.get('breakeven_price'),row.get('profit_lock_price')):
-            if floor is not None:
-                effective=max(effective,floor) if row['action']=='Buy' else min(effective,floor)
-        if ((expected_stop_price is not None and not math.isclose(effective,expected_stop_price,rel_tol=0,abs_tol=1e-7))
-                or supertrend_source_time is not None and st['source_time']!=supertrend_source_time):
-            raise RiskConflict('底單預覽的 SuperTrend 或保護價已更新，請重新核對')
+        preview = dict(row, atr=0., core_atr_locked_at=None)
+        preview = self.atr_core_supertrend(self.atr_core_levels(preview, lock_atr=True))
+        effective, st = preview.get('stop_price'), preview.get('supertrend')
+        stop = effective
+        if ((expected_stop_price is not None and (effective is None or not math.isclose(effective,expected_stop_price,rel_tol=0,abs_tol=1e-7)))
+                or expected_atr is not None and not math.isclose(preview.get('atr', 0.),expected_atr,rel_tol=0,abs_tol=1e-7)
+                or supertrend_source_time is not None and (st or {}).get('source_time')!=supertrend_source_time):
+            raise RiskConflict('底單預覽的 ATR、SuperTrend 或保護價已更新，請重新核對')
         if not confirmed:
-            raise RiskConfirmation('套用底單會更新停損、取消固定／畫線停利及固定保本，保留已生效保護；確認套用？')
-        return self.s._public_order(self.create_core(row, stop, st, conversion=True))
+            raise RiskConfirmation('套用底單：鎖定 1h ATR，停損 2 ATR、停利 10 ATR；取消畫線停利及固定保本，保留較嚴格停損與回撤保護；確認套用？')
+        return self.s._public_order(self.create_core(row, stop, st, conversion=True, risk_preview=preview))
 
     def _guard(self, row, allowed_attempt=None):
         s = self.s
@@ -437,6 +557,8 @@ class PositionManager:
     def close(self, identity, *, position_revision=None, confirmed=False, reason='manual'):
         from trading import RiskConflict, RiskConfirmation
         s = self.s
+        if reason != 'manual' and s._position_checks_enabled() and not s._broker_ready:
+            raise ValueError('券商委託／部位核對尚未完成，等待核對後再自動出場')
         # Reconcile before validating the confirmation, never trust UI quantity.
         s._sync_managed_orders(force=True)
         row = self.resolve(identity)
@@ -670,7 +792,12 @@ class PositionManager:
                 core['entry_trade_id']=source['entry_trade_id']
                 core['entry_status']=source['entry_status']
                 with closing(db.connect(s.db_path)) as conn,conn:
-                    save_core(conn,core)
+                    if core.get('core_risk_version') == 2:
+                        previous = dict(core)
+                        core.update(self.atr_core_supertrend(self.atr_core_levels(core, lock_atr=True)))
+                        self.save_atr_core_levels(conn, core, previous)
+                    else:
+                        save_core(conn,core)
         changed_physical={}
         settled=[]
         movable=set()
@@ -851,18 +978,27 @@ class PositionManager:
                                risk_revision=row['risk_revision']+1,atr_initialized_at=mh.iso(s._now()))
                     with closing(db.connect(s.db_path)) as conn,conn:
                         save_core(conn,row)
-            if row.get('_core_position'):
+            if row.get('_core_position') and row.get('core_risk_version') == 2:
+                previous = dict(row)
+                # Retry missing ATR on minute/data revisions; a successful
+                # snapshot is never recalculated.
+                row = self.atr_core_supertrend(self.atr_core_levels(row, lock_atr=True))
+                with closing(db.connect(s.db_path)) as conn, conn:
+                    self.save_atr_core_levels(conn, row, previous)
+            elif row.get('_core_position') and row.get('core_supertrend_enabled') is not False:
                 try:
                     old_stop = row['stop_price']
                     st = self.supertrend(row['contract_code'])
                     direction = 1 if row['action']=='Buy' else -1
                     candidate = align_tick(st['value'],float(row.get('contract_tick') or 1),direction)
-                    # A core opened before history was available has no ST stop
-                    # yet. The confirmed trend may already have reversed; its
-                    # opposite-side line must not become this position's stop.
-                    if row.get('supertrend') is None and st['direction'] != direction:
-                        raise ValueError('底單等待與持倉方向一致的已收定 1h SuperTrend 初始化')
+                    # Initialization checks the actual stop price, independently
+                    # of the indicator's trend direction. Once installed, a
+                    # tightening ST may cross the tick and trigger the stop.
+                    if row.get('supertrend') is None:
+                        candidate, st = self.initial_stop(row['contract_code'], row['action'])
                     stop = candidate if row['stop_price'] is None else max(row['stop_price'],candidate) if direction>0 else min(row['stop_price'],candidate)
+                    base = self.base_stop(row)
+                    row['core_base_stop_price'] = candidate if base is None else max(base,candidate) if direction>0 else min(base,candidate)
                     row.update(supertrend=st,supertrend_error=None)
                     if stop != row['stop_price']:
                         row.update(previous_stop_price=row['stop_price'],stop_price=stop,
@@ -901,26 +1037,84 @@ class PositionManager:
             raise RiskConflict('此底單目前不能修改出場')
         if payload['risk_revision'] != row['risk_revision']:
             raise RiskConflict('底單保護價已更新，請重新核對')
-        if payload.get('curve_id') is not None or payload.get('target_price') is not None or payload.get('breakeven_enabled'):
-            raise ValueError('底單使用 SuperTrend 與專用回撤保本，不設定固定／畫線停利及固定保本')
+        if payload.get('curve_id') is not None or payload.get('breakeven_enabled'):
+            raise ValueError('底單不設定畫線停利及固定點數保本')
         if payload.get('profit_lock_enabled') is False:
-            raise ValueError('底單回撤保本由 core_position 設定管理')
-        stop = float(payload['stop_price']); tick=float(row.get('contract_tick') or 1)
+            raise ValueError('底單回撤保本須保持啟用，可逐單調整允許回吐比例')
+        stop = None if payload['stop_price'] is None else float(payload['stop_price'])
+        tick=float(row.get('contract_tick') or 1)
+        target = payload.get('target_price')
         direction=1 if row['action']=='Buy' else -1
-        if not math.isfinite(stop) or stop<=0 or not math.isclose(stop,align_tick(stop,tick),abs_tol=tick*1e-7,rel_tol=0):
-            raise ValueError('停損須為有效且符合合約跳動單位的價格')
-        if row['stop_price'] is not None and direction*(stop-row['stop_price']) < 0:
-            raise ValueError('底單停損只能收緊，不可放寬已保存保護')
+        if stop is None and row.get('stop_price') is not None:
+            raise ValueError('已有底單 Stop 不可清空，請輸入停損價格')
+        for value in (stop, target):
+            if value is not None and (isinstance(value, bool) or not math.isfinite(value) or value<=0
+                    or not math.isclose(value,align_tick(value,tick),abs_tol=tick*1e-7,rel_tol=0)):
+                raise ValueError('停損／停利須為有效且符合合約跳動單位的價格')
+        desired = dict(row)
+        before_policy = self.order_policy(row)
+        for key in ('core_profit_lock_trigger_points', 'core_profit_lock_giveback_ratio'):
+            value = payload.get(key)
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                    raise ValueError('底單回撤設定須為有效非負數')
+                desired[key] = value
+        policy = self.order_policy(desired, default=before_policy)
+        st_enabled = payload.get('core_supertrend_enabled')
+        if st_enabled is not None and not isinstance(st_enabled, bool):
+            raise ValueError('SuperTrend 追蹤開關須為布林值')
+        stop_changed = stop != row.get('stop_price')
+        if stop_changed:
+            desired.update(core_stop_manual=True, core_manual_stop_price=stop, core_base_stop_price=stop)
+            if st_enabled is None:
+                st_enabled = False
+        if st_enabled is not None:
+            desired['core_supertrend_enabled'] = st_enabled
+        if target != row.get('target_price'):
+            desired['core_target_manual'] = True
+        policy_changed = policy != before_policy
+        # Only an explicit per-order save may rebase protection. Dynamic config
+        # reloads and ordinary tick updates retain the existing tightening rule.
+        if policy_changed:
+            desired['profit_lock_price'] = None
+            if not stop_changed and row.get('profit_lock_price') == row.get('stop_price'):
+                stop = self.base_stop(row)
+                if stop is None:
+                    # Legacy records do not separate their original stop from
+                    # the lock. Preserve that floor until the user edits Stop.
+                    stop = row.get('stop_price')
+        desired.update(stop_price=stop, target_price=target)
+        if stop_changed and not policy_changed:
+            # A manual Stop can move the base, while the independently enabled
+            # retracement policy continues to contribute its own protection.
+            desired['profit_lock_price'] = row.get('profit_lock_price')
         quote=self.s._fresh_risk_quote(row)
-        if quote is not None and crossed_exit(row['action'],quote,stop,None) and not payload.get('confirmed'):
-            raise RiskConfirmation('最新行情已達新停損價，儲存後可能立即出場，確認儲存？')
-        if stop != row['stop_price']:
-            now=mh.iso(self.s._now())
-            row.update(previous_stop_price=row['stop_price'],stop_price=stop,stop_effective_at=now,
+        desired.update(self.s._profit_lock_updates(desired, None, policy=policy))
+        stop = desired.get('stop_price')
+        if target is not None and stop is not None and direction*(target-stop) <= 0:
+            raise ValueError('多單 Stop 須低於 Target；空單 Stop 須高於 Target')
+        loosened = (row.get('stop_price') is not None and stop is not None
+                    and direction*(stop-row['stop_price']) < -tick*1e-7)
+        if loosened and not payload.get('confirmed'):
+            raise RiskConfirmation(f'此修改會放寬底單 Stop：{row["stop_price"]:g} → {stop:g}；允許回吐 {policy.tiers[0][1]*100:g}%。確認套用此單？')
+        if quote is not None and crossed_exit(row['action'],quote,stop,target) and not payload.get('confirmed'):
+            raise RiskConfirmation('最新行情已達新停損／停利價，儲存後可能立即出場，確認儲存？')
+        if desired == row:
+            return self.s._public_order(row)
+        now=mh.iso(self.s._now())
+        desired.update(previous_stop_price=row['stop_price'],stop_effective_at=now,
                        risk_revision=row['risk_revision']+1,updated_at=now)
-            with closing(db.connect(self.s.db_path)) as conn,conn:
-                save_core(conn,row)
+        with closing(db.connect(self.s.db_path)) as conn,conn:
+            save_core(conn,desired)
+            if stop is not None:
                 conn.execute('INSERT OR REPLACE INTO core_stop_levels VALUES (?,?,?)',(row['id'],now,stop))
-                self._event(conn,identity,'core_stop_tightened',stop_price=stop)
-        return self.s._public_order(row)
+            self.s._risk_settings_saved(conn, identity, now)
+            if policy_changed:
+                conn.execute('UPDATE managed_profit_lock_ticks SET hit_at=NULL WHERE order_id=?', (identity,))
+            self._event(conn,identity,'core_risk_settings_updated',
+                before={key: row.get(key) for key in ('stop_price','target_price','profit_lock_price','core_supertrend_enabled')},
+                after={key: desired.get(key) for key in ('stop_price','target_price','profit_lock_price','core_supertrend_enabled')},
+                previous_giveback_ratio=before_policy.tiers[0][1], giveback_ratio=policy.tiers[0][1],
+                trigger_points=policy.trigger_points, loosened=loosened, confirmed=bool(payload.get('confirmed')))
+        return self.s._public_order(desired)
 

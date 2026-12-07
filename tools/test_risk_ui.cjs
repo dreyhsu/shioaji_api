@@ -16,19 +16,26 @@ const order = (id, trigger, offset) => ({ id, curve_id: null, stop_price: 19000,
   target_price: 21000, breakeven_enabled: true, breakeven_trigger_points: trigger,
   breakeven_offset_points: offset, risk_revision: 1, contract_tick: 1 });
 const calls = [];
-const ctx = { state: { selectedId: 'a', curves: [], orders: [order('a', 100, 5), order('b', 150, 10)] },
+const chartOrders = [];
+const ctx = { state: { selectedId: 'a', editingId: 'a', curves: [], orders: [order('a', 100, 5), order('b', 150, 10)] },
   riskDrafts: new Map(), riskSaving: new Set(), riskErrors: new Map(), riskNotice: '', curveOptionsKey: null,
-  $: get, document: { activeElement: null }, window: { SNRChart: { setTradeOrder() {} } },
+  $: get, document: { activeElement: null }, window: { SNRChart: { setTradeOrder(order) { chartOrders.push(order); } } },
   canManageCurve: () => true, orderStatus: () => 'Filled',
   Option: class { constructor(text, value) { this.text = text; this.value = value; } },
   number: String, message() {}, confirmOperation: async () => true, refreshOrders: async () => {},
+  escapeHtml: String,
+  renderOrders: () => ctx.renderRiskEditor(),
   tradeFetch: async (url, options) => {
     const payload = JSON.parse(options.body);
     calls.push({ url, payload });
-    return { ok: true, status: 200, json: async () => ({ ...ctx.state.orders[0], ...payload, risk_revision: 2 }) };
+    const saved = ctx.state.orders.find((item) => url.includes(`/orders/${item.id}/`));
+    return { ok: true, status: 200, json: async () => ({ ...saved, ...payload,
+      ...(saved.position_role === 'core' ? {profit_lock_giveback_ratio:payload.core_profit_lock_giveback_ratio} : {}),
+      risk_revision: saved.risk_revision + 1 }) };
   },
 };
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/web/core_fibonacci.js'),'utf8'),ctx);
 vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.indexOf('  async function loadCurves(')) + editor, ctx);
 (async () => {
   ctx.renderRiskEditor();
@@ -50,13 +57,13 @@ vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.in
   ctx.renderRiskEditor();
   assert.match(get('risk-profit-lock-state').textContent, /沿用上一份有效設定/);
   ctx.state.orders[0].profit_lock_config_error = null;
-  ctx.state.selectedId = 'b';
+  ctx.openRiskEditor('b');
   ctx.renderRiskEditor();
   assert.equal(get('risk-breakeven-trigger').value, 150);
   assert.equal(get('risk-breakeven-offset').value, 10);
   assert.equal(get('risk-profit-lock').checked, false);
   ctx.updateRiskDraft('b', { breakeven_offset_points: '12' });
-  ctx.state.selectedId = 'a';
+  ctx.openRiskEditor('a');
   ctx.renderRiskEditor();
   assert.equal(get('risk-breakeven-trigger').value, '60');
   await ctx.saveRisk({ preventDefault() {} });
@@ -93,7 +100,7 @@ vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.in
   const adopted = { ...order('external', 200, 10), order_origin: 'external_position',
     action: 'Buy', avg_fill_price: 20000, atr: 0, stop_price: null, target_price: null, auto_exit: 0 };
   ctx.state.orders.push(adopted);
-  ctx.state.selectedId = adopted.id;
+  ctx.openRiskEditor(adopted.id);
   ctx.renderRiskEditor();
   assert.equal(get('risk-stop').value, 19940);
   assert.equal(get('risk-target').value, 20240);
@@ -131,5 +138,89 @@ vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.in
   ctx.renderRiskEditor();
   assert.equal(get('risk-save').disabled, true);
   assert.equal(ctx.riskDrafts.get(adopted.id).profit_lock_enabled, true);
-  console.log('Risk editor order isolation, profit lock, all curve timeframes and numeric save passed');
+  const core = { ...order('core-atr',300,30), position_role:'core',core_risk_version:2,
+    atr:120,avg_fill_price:20000,target_price:21200,breakeven_enabled:false,profit_lock_enabled:true };
+  ctx.state.orders.push(core);
+  ctx.openRiskEditor(core.id);
+  ctx.renderRiskEditor();
+  assert.equal(get('risk-target').value,21200);
+  assert.notEqual(get('risk-target').disabled,true);
+  ctx.updateRiskDraft(core.id,{stop_price:19900});
+  await ctx.saveRisk({preventDefault(){}});
+  assert.equal(calls.at(-1).payload.target_price,21200);
+  assert.equal(calls.at(-1).payload.stop_price,19900);
+  assert.equal(calls.at(-1).payload.core_supertrend_enabled,false);
+  assert.equal(calls.at(-1).payload.core_profit_lock_giveback_ratio,.5);
+  for (const percent of [30,70,80]) {
+    ctx.updateRiskDraft(core.id,{core_profit_lock_giveback_ratio:percent/100});
+    assert.equal(get('risk-core-giveback').value,percent);
+    assert.equal(get('risk-core-giveback-number').value,percent);
+    assert.equal(get('risk-core-giveback-value').textContent,`${percent}%`);
+    assert.match(get('risk-core-giveback-preview').textContent,/最高浮盈/);
+    await ctx.saveRisk({preventDefault(){}});
+    assert.equal(calls.at(-1).payload.core_profit_lock_giveback_ratio,percent/100);
+    assert.equal(ctx.state.orders[1].core_profit_lock_giveback_ratio,undefined);
+  }
+  ctx.updateRiskDraft(core.id,{target_price:21500});
+  await ctx.saveRisk({preventDefault(){}});
+  assert.equal(calls.at(-1).payload.target_price,21500);
+  const pendingCore = {...core,id:'core-pending',atr:0,stop_price:null,target_price:null};
+  ctx.state.orders.push(pendingCore);
+  ctx.openRiskEditor(pendingCore.id);
+  ctx.renderRiskEditor();
+  assert.equal(get('risk-stop').value,'');
+  assert.equal(get('risk-stop').required,false);
+  ctx.updateRiskDraft(pendingCore.id,{core_profit_lock_giveback_ratio:.7});
+  await ctx.saveRisk({preventDefault(){}});
+  assert.equal(calls.at(-1).payload.stop_price,null);
+  assert.equal(calls.at(-1).payload.target_price,null);
+  assert.equal(calls.at(-1).payload.core_profit_lock_giveback_ratio,.7);
+  ctx.openRiskEditor(core.id);
+  const activeCore = ctx.state.orders.find((item)=>item.id===core.id);
+  Object.assign(activeCore,{action:'Buy',filled_quantity:1,exit_filled_quantity:0,profit_lock_peak_points:500});
+  ctx.renderRiskEditor();
+  activeCore.profit_lock_peak_points = 1000;
+  ctx.renderRiskEditor();
+  const savedCalls = calls.length;
+  ctx.changeCoreGiveback('70');
+  assert.equal(get('risk-core-giveback').value,70);
+  assert.equal(get('risk-core-giveback-number').value,70);
+  assert.match(get('risk-core-giveback-preview').textContent,/20300/);
+  assert.equal(calls.length,savedCalls);
+  for (const invalid of ['', '-1', '101', 'NaN', '61.8']) {
+    ctx.changeCoreGiveback(invalid);
+    assert.equal(get('risk-save').disabled,true);
+    await ctx.saveRisk({preventDefault(){}});
+    assert.equal(calls.length,savedCalls);
+  }
+  for (const percent of [0,100,80]) {
+    ctx.changeCoreGiveback(String(percent));
+    assert.equal(get('risk-core-giveback').value,percent);
+    assert.equal(get('risk-core-giveback-number').value,percent);
+  }
+  assert.equal(ctx.effectiveRiskOrder(activeCore).risk_editable,true);
+  assert.equal(chartOrders.at(-1).id,core.id);
+  ctx.closeRiskEditor();
+  assert.equal(get('risk-editor').hidden,true);
+  assert.equal(ctx.state.selectedId,core.id); // selected row survives; chart overlays do not
+  assert.equal(chartOrders.at(-1),null);
+  assert.equal(ctx.riskDrafts.get(core.id).core_profit_lock_giveback_ratio,.8);
+  assert.equal(ctx.effectiveRiskOrder(activeCore).risk_editable,false);
+  assert.equal(ctx.effectiveRiskOrder(activeCore).core_profit_lock_giveback_ratio,activeCore.profit_lock_giveback_ratio);
+  ctx.renderRiskEditor(); // polling must not reopen the form
+  assert.equal(get('risk-editor').hidden,true);
+  assert.equal(chartOrders.at(-1),null);
+  await ctx.saveRisk({preventDefault(){}});
+  assert.equal(calls.length,savedCalls);
+  ctx.openRiskEditor(core.id);
+  assert.equal(get('risk-editor').hidden,false);
+  assert.equal(get('risk-core-giveback-number').value,80);
+  assert.equal(chartOrders.at(-1).id,core.id);
+  assert.equal(chartOrders.at(-1).core_profit_lock_giveback_ratio,.8);
+  assert.equal(calls.length,savedCalls);
+  ctx.openRiskEditor('b');
+  ctx.renderRiskEditor();
+  assert.equal(get('risk-core-giveback-number').disabled,true);
+  assert.ok(!source.includes('<table>'));
+  console.log('Risk editor: order isolation, numeric/slider sync, invalid input, close/reopen and no implicit saves passed');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

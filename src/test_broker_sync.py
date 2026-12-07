@@ -89,6 +89,55 @@ def test_app_order_cancel_without_fills_never_creates_position_or_replays(rig):
     assert len(r.broker.trades)==1 and len(r.service.orders())==1
 
 
+@pytest.mark.parametrize('filled', [0, 1])
+def test_broker_cancel_resolves_old_unknown_cancel_without_blocking_sync(rig, filled):
+    r=rig
+    trade=app(r)
+    sync(r)
+    row=r.service._active_orders()[0]
+    if filled:
+        fill(r,trade,filled)
+        trade.status.deals=[NS(seq='fill-1',quantity=1,price=20000,ts=r.now[0].timestamp())]
+        sync(r)
+    request=json.dumps(dict(name='cancel_entry',target=row['id'],payload={}))
+    with db.session(r.path) as conn:
+        conn.execute('INSERT INTO trade_commands VALUES (?,?,?,?,?,?,?,?,?)',
+            ('old-cancel','TMFR1','simulation',request,'unknown',str(r.now[0]),str(r.now[0]),'{}',409))
+        conn.commit()
+    trade.status.status='Cancelled';trade.status.cancel_quantity=3-filled
+    sync(r)
+    current=r.service._active_order(row['id'])
+    assert current['entry_status']=='Cancelled' and current['filled_quantity']==filled
+    assert bool(current['active'])==bool(filled)
+    assert current['auto_exit']==bool(filled)
+    original=r.runtime.command('old-cancel')
+    assert original['state']=='unknown' and original['resolution']['conclusion']=='broker_entry_terminal'
+    sync(r)
+    with db.read_session(r.path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM trade_reconciliation_resolutions WHERE target_id='old-cancel'").fetchone()[0]==1
+    assert len(r.broker.trades)==1 and len(r.apis)==1
+
+
+@pytest.mark.parametrize('case', ['missing', 'working', 'identity', 'other_command'])
+def test_cancel_resolution_requires_matching_positive_broker_terminal_evidence(rig, case):
+    r=rig
+    trade=app(r)
+    sync(r)
+    row=r.service._active_orders()[0]
+    request=json.dumps(dict(name='place_order' if case=='other_command' else 'cancel_entry',target=row['id'],payload={}))
+    with db.session(r.path) as conn:
+        conn.execute('INSERT INTO trade_commands VALUES (?,?,?,?,?,?,?,?,?)',
+            ('unresolved','TMFR1','simulation',request,'unknown',str(r.now[0]),str(r.now[0]),'{}',409))
+        conn.commit()
+    if case=='missing':r.broker.trades.clear()
+    elif case!='working':
+        trade.status.status='Cancelled';trade.status.cancel_quantity=3
+        if case=='identity':trade.order.ordno='different-order'
+    r.service._sync_managed_orders(force=True)
+    assert not r.service._broker_ready
+    assert r.runtime.command('unresolved').get('resolution') is None
+
+
 def test_app_cover_is_tracked_without_phantom_entry_or_duplicate_sdk_exit(rig):
     r=rig
     entry=app(r,quantity=2)

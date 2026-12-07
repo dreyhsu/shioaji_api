@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TMF S/R 監控</title>
-  <link rel="stylesheet" href="/static/style.css?v=supertrend-ai-1">
+  <link rel="stylesheet" href="/static/style.css?v=risk-editor-controls-1">
   <script src="/static/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -97,7 +97,7 @@
           </label>
         </div>
         <label class="trade-field">部位類型
-          <select id="trade-position-role"><option value="swing">波段單</option><option value="core">底單 · 1h SuperTrend</option></select>
+          <select id="trade-position-role"><option value="swing">波段單</option><option value="core">底單 · 鎖定 ATR</option></select>
         </label>
         <div class="trade-field">停利方式
           <select id="trade-curve"><option value="">固定 ATR 停利</option></select>
@@ -107,12 +107,12 @@
         <div id="trade-message" class="trade-message" role="status"></div>
       </div>
       <div id="curve-panel" role="tabpanel" aria-labelledby="curve-tab" hidden>
-        <p class="trade-muted entry-help">保存 1m／5m／15m／1h 直線或曲線後，統一等待相鄰已收盤 1 分 K 穿越，僅進場一次。波段單依交易設定的 1h ATR 倍數計算停損／停利；底單使用月份合約 1h SuperTrend 與專用回撤保本。進場線條不會自動套用為停利線條。啟用後若要變更設定，請先取消再重新啟用。</p>
+        <p class="trade-muted entry-help">保存 1m／5m／15m／1h 直線或曲線後，統一等待相鄰已收盤 1 分 K 穿越，僅進場一次。波段單依交易設定的 1h ATR 倍數計算停損／停利；底單成交時鎖定 ATR，停損 2 ATR、停利 10 ATR，搭配同向月份合約 1h SuperTrend ±1 ATR 及專用回撤保護。進場線條不會自動套用為停利線條。啟用後若要變更設定，請先取消再重新啟用。</p>
         <label class="trade-field">進場直線／曲線
           <select id="entry-curve"><option value="">先在 1m／5m／15m／1h 圖手動畫直線或曲線</option></select>
         </label>
         <label class="trade-field">部位類型
-          <select id="entry-position-role"><option value="swing">波段單</option><option value="core">底單 · 1h SuperTrend</option></select>
+          <select id="entry-position-role"><option value="swing">波段單</option><option value="core">底單 · 鎖定 ATR</option></select>
         </label>
         <div class="trade-field">
           <span>突破方向</span>
@@ -124,7 +124,7 @@
         <label class="trade-field">口數
           <input id="entry-quantity" type="number" min="1" max="100" step="1" value="{{default_entry_quantity}}" inputmode="numeric">
         </label>
-        <div class="trade-preview">觸發後以市價 MKT / IOC 進場。波段單依交易設定的進場 1h ATR 倍數計算停損／停利；底單預設 1h SuperTrend 停損，達專用門檻後保護最高浮盈，無固定停利。成交後可編輯出場，自動保本依交易設定。</div>
+        <div class="trade-preview">觸發後以市價 MKT / IOC 進場。波段單依交易設定的進場 1h ATR 倍數計算停損／停利；底單成交時鎖定 ATR，停損 2 ATR、停利 10 ATR，同向 1h SuperTrend ±1 ATR 只收緊，最高浮盈達專用門檻後啟用回撤保護。</div>
         <button id="entry-arm" class="trade-submit" type="button" disabled>啟用一次突破做多</button>
         <button id="entry-cancel" class="entry-cancel" type="button" disabled>取消等待進場</button>
         <div id="entry-message" class="trade-message" role="status"></div>
@@ -181,6 +181,7 @@
     <div class="chart-note">1m／5m／15m／1h 可畫直線與曲線，各週期線條皆可選作進場或出場條件，並支援 Telegram 提醒。支撐／阻力箱依 15m 計算，交易風控 ATR 仍依 1h 計算。</div>
     <div id="trade-chart-range" class="trade-chart-range" role="status">選取右側委託／部位，在圖表查看進場、停損與停利價位。</div>
     <form id="risk-editor" class="risk-editor" hidden>
+      <div class="risk-editor-heading"><strong>編輯出場</strong><button id="risk-close" type="button">退出編輯</button></div>
       <label>停利方式 <select id="risk-mode" aria-label="停利方式"></select></label>
       <label>Target <input id="risk-target" type="number" min="0" aria-label="Target 價格"></label>
       <label>Stop <input id="risk-stop" required type="number" min="0" aria-label="Stop 價格"></label>
@@ -189,6 +190,15 @@
       <label>保留獲利點數 <input id="risk-breakeven-offset" required type="number" min="0" step="any" aria-label="保留獲利點數"></label>
       <label class="risk-check"><input id="risk-profit-lock" type="checkbox"><span id="risk-profit-lock-label">獲利回撤保本：依最高浮盈區間保護</span></label>
       <span id="risk-profit-lock-state" aria-live="polite"></span>
+      <div id="risk-core-settings" hidden>
+        <label for="risk-core-giveback">底單允許回吐 <output id="risk-core-giveback-value" for="risk-core-giveback">50%</output></label>
+        <input id="risk-core-giveback" type="range" min="0" max="100" step="1" value="50" aria-label="底單允許回吐百分比">
+        <label class="risk-percent-input">直接輸入 % <input id="risk-core-giveback-number" type="number" min="0" max="100" step="1" required value="50" aria-label="底單允許回吐百分比數值"></label>
+        <span id="risk-core-giveback-preview" aria-live="polite"></span>
+        <label>回撤啟動浮盈點數 <input id="risk-core-trigger" type="number" min="0" step="any" aria-label="底單回撤啟動浮盈點數"></label>
+        <label class="risk-check"><input id="risk-core-supertrend" type="checkbox">同向 1h SuperTrend 自動收緊 Stop</label>
+        <span>百分比越大，允許回吐越多。手動修改 Stop 時預設關閉 SuperTrend 追蹤；回撤保護仍會運作。</span>
+      </div>
       <button id="risk-save" type="submit">儲存</button>
       <button id="risk-reset" type="button">還原</button>
       <span id="risk-state" role="status" aria-live="polite"></span>
@@ -205,12 +215,13 @@
 
   <script src="/static/status.js?v=without-history-tables-1"></script>
   <script src="/static/boxes_primitive.js?v=sr-toggle-1"></script>
-  <script src="/static/pnl_primitive.js?v=pnl-hover-2"></script>
+  <script src="/static/core_fibonacci.js?v=core-fib-1"></script>
+  <script src="/static/pnl_primitive.js?v=core-fib-1"></script>
   <script src="/static/curve_hover.js?v=1"></script>
   <script src="/static/supertrend_primitive.js?v=ai-toggle-1"></script>
-  <script src="/static/lwc_app.js?v=sr-toggle-1"></script>
+  <script src="/static/lwc_app.js?v=core-fib-1"></script>
   <script src="/static/latency.js?v=1"></script>
-  <script src="/static/trading.js?v=broker-lots-2"></script>
+  <script src="/static/trading.js?v=risk-editor-controls-2"></script>
   <script src="/static/mock_replay.js?v=curve-tabs-2"></script>
 </body>
 </html>

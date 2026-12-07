@@ -73,6 +73,7 @@
     const x2 = size.width - 6;
     const yEntry = this.series.priceToCoordinate(entry);
     if (yEntry === null) return;
+    window.CoreFibonacci?.draw({ context: ctx, mediaSize: size }, this.series, order);
     const hovered = this.isHovered();
     this.labelBounds = [];
     const editable = order.risk_editable;

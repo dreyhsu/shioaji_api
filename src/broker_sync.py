@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import uuid
+from contextlib import closing
 
 import pandas as pd
 
@@ -92,6 +93,61 @@ def save_execution(conn, row_id, record, expected, phase, identity):
     return True
 
 
+def resolve_terminal_cancellations(service, trades, stamp):
+    """Append broker-proven outcomes before an old cancel can block App sync."""
+    mode = 'simulation' if service.simulation else 'production'
+    with db.read_session(service.db_path) as conn:
+        commands = [dict(row) for row in conn.execute('''SELECT c.* FROM trade_commands c
+            WHERE c.code=? AND c.mode=? AND c.state='unknown'
+            AND json_valid(c.request) AND json_extract(c.request,'$.name')='cancel_entry'
+            AND NOT EXISTS (SELECT 1 FROM trade_reconciliation_resolutions r
+                WHERE r.code=c.code AND r.mode=c.mode AND r.kind='command' AND r.target_id=c.id)''',
+            (service.code, mode))]
+    for command in commands:
+        target = json.loads(command['request'])['target']
+        with db.read_session(service.db_path) as conn:
+            row = conn.execute('SELECT * FROM managed_orders WHERE id=? AND code=? AND simulation=?',
+                (target,service.code,int(service.simulation))).fetchone()
+            identity = conn.execute('SELECT * FROM broker_order_identities WHERE order_id=?',(target,)).fetchone()
+        if row is None or identity is None:
+            continue
+        trade = trades.get(row['entry_trade_id'])
+        if trade is None or text(value(trade.status,'status')) not in TERMINAL:
+            continue
+        try:
+            record = describe(service, trade)
+        except (ReconciliationPending, ValueError, TypeError, OverflowError):
+            continue
+        if (any(record[key] != identity[column] for key,column in
+                [('id','broker_trade_id'),('account_key','account_key'),('seqno','seqno'),
+                 ('ordno','ordno'),('entry_date','entry_date')])
+                or record['code'] != row['contract_code'] or record['action'] != row['action']
+                or record['quantity'] != row['quantity']
+                or record['filled_quantity'] < row['filled_quantity']
+                or not 0 <= record['cancel_quantity'] <= record['quantity']-record['filled_quantity']
+                or record['status']=='Filled' and record['filled_quantity'] != record['quantity']
+                or record['filled_quantity'] and sum(f[3] for f in record['fills']) != record['filled_quantity']):
+            continue
+        event_id = str(uuid.uuid4())
+        evidence = dict(confirmation_source='broker_evidence', before=dict(command),
+            target_before=dict(row), broker_order=record, broker_operation='none',
+            note='券商原進場委託已有可確認終態；保留原未知指令，不重送撤單；成交部位繼續核對及管理')
+        with closing(db.connect(service.db_path)) as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current = conn.execute('SELECT * FROM managed_orders WHERE id=?',(target,)).fetchone()
+            if current is None or dict(current) != dict(row):
+                continue
+            if conn.execute('SELECT 1 FROM trade_reconciliation_resolutions WHERE code=? AND mode=? AND kind=? AND target_id=?',
+                    (service.code,mode,'command',command['id'])).fetchone():
+                continue
+            conn.execute('INSERT INTO trade_reconciliation_events VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                (event_id,command['id'],service.code,mode,'command',command['id'],
+                 'resolve_command',stamp,stamp,'confirmed',json.dumps(evidence,ensure_ascii=False)))
+            conn.execute('INSERT INTO trade_reconciliation_resolutions VALUES (?,?,?,?,?,?)',
+                (service.code,mode,'command',command['id'],event_id,'broker_entry_terminal'))
+            conn.commit()
+
+
 def synchronize(service, trades, positions, actual, kwargs):
     from trading import align_tick, order_stop_target_prices
     stamp = str(pd.Timestamp(service._now()))
@@ -139,6 +195,7 @@ def synchronize(service, trades, positions, actual, kwargs):
     cache = {str(value(item.order, 'id')): item for item in service._api.list_trades()}
     if any(key not in cache or describe(service, cache[key]) != record for key, record in candidates.items()):
         raise ReconciliationPending('App 委託正在變動，稍後自動同步')
+    resolve_terminal_cancellations(service, cache, stamp)
     atr=0.
     if waiting_atr or any(record['key'] not in imports_by_key and record['octype']!='Cover' for record in candidates.values()):
         context=service._risk_context

@@ -1,0 +1,97 @@
+{
+  "observed_at": "2026-12-03 13:33:48.781289",
+  "mode": "production",
+  "command": {
+    "id": "9e214f38-e349-44ed-9375-7e122f8da461",
+    "code": "TMFR1",
+    "mode": "production",
+    "request": "{\"name\": \"cancel_entry\", \"payload\": {}, \"target\": \"e37ee052-e435-440d-8bcd-c20e7f25806a\"}",
+    "state": "unknown",
+    "created_at": "2026-12-03 13:25:10.208221",
+    "updated_at": "2026-12-03 13:25:12.006341",
+    "result": "{\"detail\": \"指令結果待核對，不自動重送\", \"error_type\": \"RuntimeError\"}",
+    "http_status": 409
+  },
+  "events": [
+    {
+      "event": "dashboard_request_received",
+      "occurred_at": "2026-12-03 13:25:09.987416+08:00",
+      "command_id": "9e214f38-e349-44ed-9375-7e122f8da461",
+      "broker_trade_id": null,
+      "document": "{}"
+    },
+    {
+      "event": "command_accepted",
+      "occurred_at": "2026-12-03 13:25:10.209247+08:00",
+      "command_id": "9e214f38-e349-44ed-9375-7e122f8da461",
+      "broker_trade_id": null,
+      "document": "{\"state\": \"accepted\"}"
+    },
+    {
+      "event": "command_processing",
+      "occurred_at": "2026-12-03 13:25:11.913783+08:00",
+      "command_id": "9e214f38-e349-44ed-9375-7e122f8da461",
+      "broker_trade_id": null,
+      "document": "{\"state\": \"processing\"}"
+    },
+    {
+      "event": "command_completed",
+      "occurred_at": "2026-12-03 13:25:12.007898+08:00",
+      "command_id": "9e214f38-e349-44ed-9375-7e122f8da461",
+      "broker_trade_id": null,
+      "document": "{\"state\": \"unknown\"}"
+    },
+    {
+      "event": "dashboard_response_ready",
+      "occurred_at": "2026-12-03 13:25:12.121768+08:00",
+      "command_id": "9e214f38-e349-44ed-9375-7e122f8da461",
+      "broker_trade_id": null,
+      "document": "{\"state\": \"504\"}"
+    },
+    {
+      "event": "browser_command_completed",
+      "occurred_at": "2026-12-03 13:25:12.147826+08:00",
+      "command_id": "9e214f38-e349-44ed-9375-7e122f8da461",
+      "broker_trade_id": null,
+      "document": "{\"snapshot_id\": null, \"client_elapsed_ms\": 2329.600000143051, \"client_observed_at\": \"2026-12-03 13:25:12.132+08:00\"}"
+    }
+  ],
+  "orders": [
+    {
+      "id": "5abc8b0a-f3be-4176-a92f-988defff3e64",
+      "contract_code": "TMFL6",
+      "action": "Sell",
+      "quantity": 1,
+      "filled_quantity": 0,
+      "price": 42100.0,
+      "entry_status": "Submitted",
+      "entry_trade_id": "4b4ee000",
+      "created_at": "2026-12-02 10:04:57",
+      "updated_at": "2026-12-02 10:04:58.906800",
+      "active": 1
+    },
+    {
+      "id": "e37ee052-e435-440d-8bcd-c20e7f25806a",
+      "contract_code": "TMFL6",
+      "action": "Sell",
+      "quantity": 1,
+      "filled_quantity": 0,
+      "price": 41600.0,
+      "entry_status": "Submitted",
+      "entry_trade_id": "ed260b34",
+      "created_at": "2026-12-02 23:04:30",
+      "updated_at": "2026-12-02 23:04:31.706526",
+      "active": 1
+    }
+  ],
+  "broker_positions": [
+    {
+      "contract_code": "TMFL6",
+      "action": "Sell",
+      "quantity": 1
+    }
+  ],
+  "reconciliation_error": "先前指令結果未確認，保留原指令且不自動重送",
+  "refresh_command": "repair-20261203-refresh-1",
+  "conclusion": "Original cancel has no sdk_cancel event; original broker terminal states remain unverified. No order state or claim was changed; no new login or service restart performed."
+}

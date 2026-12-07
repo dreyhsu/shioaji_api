@@ -1,0 +1,39 @@
+{
+  "code": "TMFL6",
+  "mode": "historical production data only",
+  "timezone": "Asia/Taipei",
+  "entry": "2026-11-27 23:00:00",
+  "cutoff_exclusive": "2026-12-01 12:00:00",
+  "db_access": "SQLite mode=ro; unified DB only",
+  "tick_price_minutes": 1693,
+  "stored_price_minutes": 1695,
+  "minute_without_ticks": 2,
+  "tick_minute_without_bar": 0,
+  "minute_low_mismatches": 2,
+  "minute_high_mismatches": 1,
+  "conservative_minute_verification": {
+    "ST minus 100 points": {
+      "possible_crossing_minutes": 0,
+      "minimum_clearance_points": 15.0
+    },
+    "ST minus 0.5 ATR": {
+      "possible_crossing_minutes": 0,
+      "minimum_clearance_points": 72.0
+    },
+    "ST minus 1 ATR": {
+      "possible_crossing_minutes": 0,
+      "minimum_clearance_points": 230.0
+    }
+  },
+  "bar_availability": "hour end plus 2 seconds; only proven complete bars; ATR(10) Wilder RMA",
+  "stops": "long only; ceil to 1 point; ratchet upward only; tick touch exits",
+  "profit_lock": "peak since entry; activate at +1000 inclusive; retain 50%; ceil protection upward",
+  "reference_price": "first stored eligible trade tick; not a claimed broker fill",
+  "vwap": "cumulative minute amount / cumulative minute volume; reset at 08:45 day open and 15:00 night open; no midnight reset; includes session history before entry",
+  "limitations": [
+    "One selected historical winning episode; not out-of-sample validation.",
+    "Recorded price path with current corrected historical bars; not a reconstruction of historical service health.",
+    "No broker sessions, orders, position changes, slippage, fees, taxes, or actual fills.",
+    "Cutoff is user-specified; it does not identify the end of a trend in real time."
+  ]
+}

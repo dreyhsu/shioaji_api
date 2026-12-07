@@ -40,6 +40,9 @@ def test_shipped_ini_preserves_every_value_and_calendar_evidence(name):
         # New INI-only defaults were added after the format migration. Legacy
         # files remain untouched for running older processes.
         expected.update(stop_atr_multiplier=0.5, target_atr_multiplier=2.0)
+    if name == 'market_health':
+        expected.update(position_sync_seconds=600, accounting_retry_seconds=60,
+                        margin_sync_seconds=900, realized_sync_seconds=900)
     assert new == expected
     text = (CONFIG / (name + '.ini')).read_text(encoding='utf-8')
     assert text.startswith('; ') and any('\u4e00' <= char <= '\u9fff' for char in text)

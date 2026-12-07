@@ -36,10 +36,13 @@ class TradeCurveSelectionIn(BaseModel):
 
 class TradeRiskSettingsIn(BaseModel):
     curve_id: int | None = Field(default=None, ge=1)
-    stop_price: float = Field(gt=0, allow_inf_nan=False)
+    stop_price: float | None = Field(gt=0, allow_inf_nan=False)
     target_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     breakeven_enabled: StrictBool
     profit_lock_enabled: StrictBool | None = None
+    core_profit_lock_trigger_points: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
+    core_profit_lock_giveback_ratio: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
+    core_supertrend_enabled: StrictBool | None = None
     breakeven_trigger_points: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     breakeven_offset_points: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     risk_revision: int = Field(ge=0, strict=True)
@@ -53,6 +56,7 @@ class PositionActionIn(BaseModel):
 
 class CorePositionActionIn(PositionActionIn):
     expected_stop_price: float | None = Field(default=None,gt=0,allow_inf_nan=False)
+    expected_atr: float | None = Field(default=None,ge=0,allow_inf_nan=False)
     supertrend_source_time: str | None = Field(default=None,min_length=1,max_length=64)
 
 

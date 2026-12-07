@@ -28,9 +28,31 @@ from curve_entry import crossed_curve
 from curve_entry_controller import CurveEntryController
 from latency_trace import LatencyRecorder, trace_scope, trace_values, order_link, identity
 from market_fetcher import FetcherSettings, SessionSchedule
-from trading import TradingService, _value, _enum_text, _fill_summary, _trade_status, align_tick, stop_target_prices
+from trading import TradingService, CancelNotSubmitted, _value, _enum_text, _fill_summary, _trade_status, align_tick, stop_target_prices
+from broker_queries import BrokerQueryCounter
 
 PROFIT_LOCK_TICK_BATCH = 256
+
+
+def _accounting_trade_versions(trades):
+    """Freeze SDK objects so in-place callbacks invalidate accounting evidence."""
+    versions = []
+    for key, trade in trades.items():
+        order, status = trade.order, trade.status
+        deals = _value(status, 'deals', []) or []
+        if isinstance(deals, dict):
+            deals = deals.values()
+        fills = tuple(sorted(tuple(_enum_text(_value(deal, field)) for field in
+            ('seq', 'quantity', 'price', 'ts', 'datetime')) for deal in deals))
+        account = _value(order, 'account')
+        versions.append((str(key), str(_value(_value(trade, 'contract'), 'code', '')),
+            *(_enum_text(_value(account, field)) for field in ('broker_id', 'account_id', 'account_type')),
+            *(_enum_text(_value(order, field)) for field in
+              ('action', 'octype', 'quantity', 'price', 'seqno', 'ordno')),
+            *(_enum_text(_value(status, field)) for field in
+              ('status', 'status_code', 'deal_quantity', 'cancel_quantity', 'modified_price', 'order_quantity')),
+            *(_enum_text(value) for value in _fill_summary(trade, confirmed_price_only=True)), fills))
+    return tuple(sorted(versions))
 
 
 class OrderSession:
@@ -40,9 +62,11 @@ class OrderSession:
 
     def __getattr__(self, name):
         method = getattr(self.api, name)
-        if name not in {'update_status', 'list_positions', 'margin', 'list_profit_loss', 'list_profit_loss_detail'}:
+        if not callable(method) or name not in BrokerQueryCounter.METHODS | {'update_status'}:
             return method
         def timed(*args, **kwargs):
+            if name in BrokerQueryCounter.METHODS:
+                self.service.accounting_queries.record(name)
             began = self.service.latency.record('broker_rpc_started', phase=name, generation=self.service._generation)
             try:
                 result = method(*args, **kwargs)
@@ -238,6 +262,12 @@ class IndependentTradingService(TradingService):
         self.position_sync_codes = set(position_sync_codes) if position_sync_codes is not None else None
         self.margin_cache = {'status': 'unavailable'}
         self.last_rpc_sync = float('-inf')
+        self.last_position_attempt = float('-inf')
+        self._accounting_trade_state = None
+        self._accounting_change_pending = False
+        self._force_accounting = False
+        self.accounting_queries = BrokerQueryCounter(self.db_path,
+            'simulation' if self.simulation else 'production', clock=self._now)
         self.latency = LatencyRecorder(self.db_path, 'trade', self.code,
             'simulation' if self.simulation else 'production', clock=self._now, monotonic=self._monotonic)
         self.entry_notifier.latency = self.latency
@@ -320,6 +350,10 @@ class IndependentTradingService(TradingService):
             self._reconcile_required = True
             self._recovery.pending = False
             self.last_rpc_sync = float('-inf')
+            self.last_position_attempt = float('-inf')
+            self.last_margin = float('-inf')
+            self.margin_cache = {'status': 'unavailable'}
+            self._accounting_trade_state = None
             self._recover_subscriptions()  # registers DB quote aliases only
             self.contract_cache = super().contracts(subscribe_first=self.position_sync_codes is None)
             for code in self.position_sync_codes or ():
@@ -446,7 +480,12 @@ class IndependentTradingService(TradingService):
             self.last_rpc_sync = self._monotonic()
             began = self.latency.record('broker_status_query_started', generation=self._generation,
                                         reason='forced' if force else 'pending' if pending else 'periodic')
+            required, ready = self._reconcile_required, self._broker_ready
             result = super()._trades_by_id(force=force)
+            if self._sync_ok and not force:
+                # A status repair does not invalidate unchanged accounting.
+                # Real fills below still invalidate the gate before decisions.
+                self._reconcile_required, self._broker_ready = required, ready
             self.latency.record('broker_status_query_completed' if self._sync_ok else 'broker_status_query_failed',
                                 started=began, generation=self._generation)
             if not self._sync_ok:
@@ -458,6 +497,16 @@ class IndependentTradingService(TradingService):
         return self._observe_trades(result, rows)
 
     def _observe_trades(self, trades, rows):
+        # Copy primitive values: SDK Trade objects mutate in place on callbacks.
+        # Include external orders and modified prices/quantities, not only our
+        # managed fills. A same-size replacement must still trigger lot checks.
+        state = _accounting_trade_versions(trades)
+        if state != self._accounting_trade_state:
+            self._accounting_trade_state = state
+            self._accounting_change_pending = self._reconcile_required = True
+            self._broker_ready = False
+        if self._monotonic() - self.last_position_attempt >= self.health_settings.position_sync_seconds:
+            self._reconcile_required = True
         observed = {}
         for row in rows:
             for phase, key in (('entry', 'entry_trade_id'), ('exit', 'exit_trade_id')):
@@ -474,6 +523,25 @@ class IndependentTradingService(TradingService):
                         generation=self._generation, **order_link(self.db_path, row['id']))
         self._observed_trade_states = observed
         return trades
+
+    def _sync_managed_orders(self, *, force=False):
+        previous = self._force_accounting
+        self._force_accounting = previous or force
+        try:
+            return super()._sync_managed_orders(force=force)
+        finally:
+            self._force_accounting = previous
+
+    def _reconcile_broker(self, trades):
+        if not self._sync_ok:
+            return
+        changed = self._accounting_change_pending
+        if (not self._force_accounting and not changed and self._monotonic() - self.last_position_attempt
+                < self.health_settings.accounting_retry_seconds):
+            return  # keep the failed/uncertain gate closed without a hot retry loop
+        self.last_position_attempt = self._monotonic()
+        self._accounting_change_pending = False
+        return super()._reconcile_broker(trades)
 
     def _synchronize_broker_authority(self, trades, positions, actual, kwargs):
         from broker_sync import synchronize
@@ -1021,7 +1089,7 @@ class IndependentTradingService(TradingService):
 
     def cancel_entry(self, row_id):
         if not self._broker_ready or self._recovery.pending:
-            raise ValueError('委託與部位核對尚未完成，暫停撤單')
+            raise CancelNotSubmitted('委託與部位核對尚未完成，未送出撤單')
         return super().cancel_entry(row_id)
 
     def _try_auto_exit(self, row, reason):
@@ -1096,13 +1164,17 @@ class IndependentTradingService(TradingService):
                       logout_unconfirmed=self.logout_unconfirmed, market_source='monitor_db',
                       profit_lock_signal_mode='tick', exit_signal_mode='tick')
         status['last_inspection_at'] = getattr(self,'_inspection_verified_at',None)
+        status['accounting_queries'] = self.accounting_queries.snapshot()
+        status['accounting_poll_seconds'] = dict(positions=self.health_settings.position_sync_seconds,
+            margin=self.health_settings.margin_sync_seconds, realized=self.health_settings.realized_sync_seconds,
+            retry=self.health_settings.accounting_retry_seconds)
         status['inspection_error'] = getattr(self,'_inspection_error',None)
         status['latency_health'] = {**self.latency.health(), 'callback_queue': self._order_events.qsize(),
                                    'stale_callbacks': self._stale_order_events}
         status.setdefault('mode', '模擬環境' if self.simulation else '正式環境')
         status.update(self.breakeven_settings())
         status.update(self.profit_lock_settings())
-        status.update(core_supertrends=self.positions.preview(),core_position=self.positions.policy().public(),
+        status.update(core_supertrends=self.positions.preview(),core_entry_atr=self.positions.core_entry_atr(),core_position=self.positions.policy().public(),
                       core_config_error=self.positions.config_error,position_error=self.positions.error)
         contract_bars = {code: self.closed_price({'contract_code': code}) is not None for code in self._wanted}
         manual_errors = {code: self._manual_order_market_error(code) for code in self._wanted}
@@ -1150,4 +1222,6 @@ class IndependentTradingService(TradingService):
         status['pending_default_atr'] = sum(bool(row['active'] and row.get('position_role') != 'core'
             and row['auto_exit'] and (row['id'] in pending_atr or (not row['atr']
                 and row.get('order_origin') in {'external_order','external_position'}))) for row in orders)
+        status['pending_default_atr'] += sum(bool(row['active'] and row.get('core_risk_version') == 2
+            and row.get('filled_quantity') and not row.get('core_atr_locked_at')) for row in orders)
         return dict(status=status, orders=orders, contracts=status['entry_contracts'], margin=self.margin_cache)

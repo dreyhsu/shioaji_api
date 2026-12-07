@@ -1,0 +1,76 @@
+{
+  "verified_at": "2026-12-03 13:37:41.940730",
+  "orders": [
+    {
+      "id": "5abc8b0a-f3be-4176-a92f-988defff3e64",
+      "entry_status": "Cancelled",
+      "active": 0,
+      "filled_quantity": 0,
+      "risk_revision": 1,
+      "updated_at": "2026-12-03T13:36:39.224310+08:00"
+    },
+    {
+      "id": "e37ee052-e435-440d-8bcd-c20e7f25806a",
+      "entry_status": "Cancelled",
+      "active": 0,
+      "filled_quantity": 0,
+      "risk_revision": 1,
+      "updated_at": "2026-12-03T13:36:39.224310+08:00"
+    }
+  ],
+  "status": {
+    "broker_ready": true,
+    "connected": true,
+    "manual_order_ready": {
+      "TMFL6": true
+    },
+    "reconciliation_error": null,
+    "broker_positions": [
+      {
+        "contract_code": "TMFL6",
+        "action": "Sell",
+        "quantity": 1
+      }
+    ]
+  },
+  "remaining_orders": [
+    {
+      "id": "b4f6f358-44da-47c3-a2b3-229c9b89f15b",
+      "quantity": 1,
+      "protection": {
+        "tick_fresh": true,
+        "broker_ready": true,
+        "fixed_stop": true,
+        "fixed_target": true,
+        "curve_exit": false,
+        "breakeven": true,
+        "profit_lock": true,
+        "broker_protection": "unverified",
+        "closed_1m_ready": true,
+        "exit_signal_mode": "tick"
+      }
+    }
+  ],
+  "original_command": {
+    "id": "9e214f38-e349-44ed-9375-7e122f8da461",
+    "code": "TMFR1",
+    "mode": "production",
+    "request": "{\"name\": \"cancel_entry\", \"payload\": {}, \"target\": \"e37ee052-e435-440d-8bcd-c20e7f25806a\"}",
+    "state": "unknown",
+    "created_at": "2026-12-03 13:25:10.208221",
+    "updated_at": "2026-12-03 13:25:12.006341",
+    "result": {
+      "detail": "指令結果待核對，不自動重送",
+      "error_type": "RuntimeError"
+    },
+    "http_status": 409,
+    "resolution": {
+      "code": "TMFR1",
+      "mode": "production",
+      "kind": "command",
+      "target_id": "9e214f38-e349-44ed-9375-7e122f8da461",
+      "event_id": "9371f144bed847f5a38cb754538ddfac",
+      "conclusion": "resolve_command"
+    }
+  }
+}

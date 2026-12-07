@@ -15,7 +15,7 @@ const source = fs.readFileSync(__dirname + '/web/trading.js', 'utf8');
 const start = source.indexOf("  $('trade-price-type').addEventListener");
 assert.ok(start > 0);
 const context = vm.createContext({console, document: {getElementById: element}, window: {}});
-vm.runInContext(source.slice(0, start) + '\n globalThis.testUI = {state, riskValues, renderPreview, setMode}; })();', context);
+vm.runInContext(source.slice(0, start) + '\n globalThis.testUI = {state, riskValues, renderPreview, renderEntry, setMode, enableEntry() { entryEnabled = true; }}; })();', context);
 const {state, riskValues, renderPreview} = context.testUI;
 Object.assign(state, {atr: 120, contracts: [{code: 'TMF209912'}], connected: true,
   manualReady: true, stopAtrMultiplier: 1, targetAtrMultiplier: 3});
@@ -36,6 +36,7 @@ for (const side of ['Buy', 'Sell']) {
   assert.equal(draft.stop_price, 19999);
   assert.equal(draft.target_price, 20400);
   assert.equal(riskValues({...order, position_role: 'core'}).target_price, null);
+  assert.equal(riskValues({...order, position_role: 'core', core_risk_version:2, target_price:21200}).target_price,21200);
 }
 state.atr = 0;
 state.liveTickTrading = true;
@@ -43,3 +44,27 @@ renderPreview();
 assert.match(element('trade-preview').textContent, /ATR 待初始化/);
 assert.equal(element('trade-submit').disabled, false);
 console.log('Trading ATR UI passed: configured previews, saved order defaults, core target and pending ATR.');
+
+element('trade-position-role').value = 'core';
+element('entry-position-role').value = 'core';
+element('entry-quantity').value = '1';
+element('entry-curve').value = '1';
+state.curves = [{id: 1}];
+context.testUI.enableEntry();
+for (const side of ['Buy', 'Sell']) {
+  action = side;
+  state.coreSupertrends = {TMF209912: {value: side === 'Buy' ? 19000 : 21000,
+    direction: side === 'Buy' ? -1 : 1, source_time: '2026-12-02 04:00:00'}};
+  renderPreview();
+  assert.equal(element('trade-submit').disabled, false);
+  assert.doesNotMatch(element('trade-preview').textContent, /方向不符/);
+  context.testUI.renderEntry();
+  assert.equal(element('entry-arm').disabled, false);
+}
+state.manualReady = false;
+renderPreview();
+assert.equal(element('trade-submit').disabled, true);
+state.connected = false;
+context.testUI.renderEntry();
+assert.equal(element('entry-arm').disabled, true);
+console.log('Core UI accepts either SuperTrend direction and retains live trading gates.');

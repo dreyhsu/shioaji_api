@@ -14,6 +14,9 @@ from position_manager import remaining, save_core
 
 
 def setup_core(r, monkeypatch, side='Buy'):
+    # The initial published snapshot may have cached the fixture's ATR before
+    # a test replaces its indicator source. Start the mocked profile afresh.
+    r.service.positions._core_atr_cache = None
     direction=1 if side=='Buy' else -1
     stop=19000 if direction==1 else 21000
     state={'value':stop,'direction':direction,'source_time':'2026-10-30 07:45:00',
@@ -67,7 +70,7 @@ def test_new_core_has_own_stop_policy_and_can_be_manually_closed(rig,monkeypatch
     r=rig;setup_core(r,monkeypatch)
     physical=place(r,role='core')
     core=current(r,physical['core_position_id'])
-    assert core['stop_price']==19000 and core['target_price'] is None
+    assert core['stop_price']==19760 and core['target_price']==21200
     assert not core['breakeven_enabled'] and core['profit_lock_enabled']
     assert core['manageable_quantity']==1 and physical['manageable_quantity']==0
     assert core['profit_lock_trigger_points']==1000
@@ -77,6 +80,62 @@ def test_new_core_has_own_stop_policy_and_can_be_manually_closed(rig,monkeypatch
     assert r.broker.position==0
     assert current(r,core['id'])['manageable_quantity']==0
     assert r.service.positions.allocated()=={}
+
+
+@pytest.mark.parametrize('side', ['Buy', 'Sell'])
+@pytest.mark.parametrize('convert', [False, True])
+def test_core_creation_and_conversion_ignore_supertrend_direction(rig, monkeypatch, side, convert):
+    r = rig
+    st = setup_core(r, monkeypatch, side)
+    st['direction'] *= -1
+    source = place(r, side=side, role='swing' if convert else 'core')
+    if convert:
+        result = command(r, source, name='set_position_role', identity='convert-opposite-trend',
+                         supertrend_source_time=st['source_time'])
+        assert result['state'] == 'succeeded', result
+        identity = result['result']['id']
+    else:
+        identity = source['core_position_id']
+    core = current(r, identity)
+    assert core['position_role'] == 'core'
+    assert core['stop_price'] == (source['stop_price'] if convert else 20000-(1 if side=='Buy' else -1)*240)
+    assert core['supertrend']['direction'] == st['direction']
+    assert core['target_price'] == 20000+(1 if side=='Buy' else -1)*1200
+    assert len(r.broker.trades) == 1
+
+
+@pytest.mark.parametrize('side', ['Buy', 'Sell'])
+def test_pending_core_initializes_with_opposite_supertrend_direction(rig, monkeypatch, side):
+    r = rig
+    st = setup_core(r, monkeypatch, side)
+    st['direction'] *= -1
+    def unavailable(code):
+        raise ValueError('no closed hour')
+    monkeypatch.setattr(r.service.positions, 'supertrend', unavailable)
+    source = place(r, role='core', side=side)
+    identity = source['core_position_id']
+    assert current(r, identity)['supertrend'] is None
+    saved_stop = current(r, identity)['stop_price']
+    monkeypatch.setattr(r.service.positions, 'supertrend', lambda code: dict(st, code=code))
+    r.runtime.step()
+    core = current(r, identity)
+    assert core['supertrend']['direction'] == st['direction']
+    assert '方向不同' in core['supertrend_error']
+    assert core['stop_price'] == saved_stop
+
+
+@pytest.mark.parametrize('side',['Buy','Sell'])
+@pytest.mark.parametrize('opposite_trend', [False, True])
+def test_core_initial_stop_still_rejects_crossed_price(rig, monkeypatch, side, opposite_trend):
+    r = rig
+    st = setup_core(r, monkeypatch, side)
+    if opposite_trend:
+        st['direction'] *= -1
+    st['value'] = 21000 if side == 'Buy' else 19000
+    place(r, side=side)
+    with pytest.raises(ValueError, match='行情已越過 SuperTrend 停損'):
+        r.service.positions.initial_stop('TMF_MOCK', side)
+    assert len(r.broker.trades) == 1
 
 
 @pytest.mark.parametrize('side',['Buy','Sell'])
@@ -119,18 +178,18 @@ def test_existing_order_conversion_starts_new_peak_preserves_active_protection(r
     core=current(r,result['result']['id'])
     assert core['stop_price']>=20100
     assert core['profit_lock_peak_points']==0
-    assert core['target_price'] is None
+    assert core['target_price'] == 21200
 
 
 def test_core_trailing_freezes_on_missing_history_without_disabling_tick_lock(rig,monkeypatch):
     r=rig;st=setup_core(r,monkeypatch)
     p=place(r,role='core');identity=p['core_position_id']
-    st['value']=19500
+    st['value']=20000
     r.runtime.step()
-    assert current(r,identity)['stop_price']==19500
+    assert current(r,identity)['stop_price']==19880
     st['value']=19200
     r.runtime.step()
-    assert current(r,identity)['stop_price']==19500
+    assert current(r,identity)['stop_price']==19880
     def unavailable(code): raise ValueError('closed hour missing')
     monkeypatch.setattr(r.service.positions,'supertrend',unavailable)
     r.update(str(r.now[0]+pd.Timedelta(seconds=1)),close=21000)
@@ -455,7 +514,7 @@ def test_companion_wave_can_be_upgraded_without_changing_its_stable_id(rig,monke
     assert result['state']=='succeeded',result
     changed=current(r,row['id'])
     assert changed['position_role']=='core' and changed['profit_lock_trigger_points']==1000
-    assert changed['target_price'] is None and changed['manageable_quantity']==1
+    assert changed['target_price']==21200 and changed['manageable_quantity']==1
 
 
 @pytest.mark.parametrize('role',['swing','core'])
@@ -499,8 +558,11 @@ def test_remaining_wave_conversion_does_not_copy_previous_exit_average(rig,monke
 
 
 @pytest.mark.parametrize('side,direction',[('Buy',1),('Sell',-1)])
-def test_curve_core_role_survives_arming_and_waits_for_closed_minute(rig,monkeypatch,side,direction):
-    r=rig;setup_core(r,monkeypatch,side)
+@pytest.mark.parametrize('opposite_trend', [False, True])
+def test_curve_core_role_survives_arming_and_waits_for_closed_minute(rig,monkeypatch,side,direction,opposite_trend):
+    r=rig;st=setup_core(r,monkeypatch,side)
+    if opposite_trend:
+        st['direction'] *= -1
     with db.session(r.path) as conn:
         bars=db.load_minute_bars(conn,'TMFR1')
         anchors=[dict(time=int(at.timestamp()),price=20000) for at in bars['minute_start'].iloc[[-5,-3,-1]]]
@@ -520,5 +582,5 @@ def test_curve_core_role_survives_arming_and_waits_for_closed_minute(rig,monkeyp
     assert len(r.broker.trades)==1
     assert r.service.curve_entry.snapshot()['state']=='triggered'
     core=next(row for row in r.service.orders() if row['position_role']=='core')
-    assert core['manageable_quantity']==1 and core['target_price'] is None
+    assert core['manageable_quantity']==1 and core['target_price']==core['avg_fill_price']+direction*1200
     assert core['profit_lock_trigger_points']==1000 and not core['breakeven_enabled']
