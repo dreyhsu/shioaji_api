@@ -41,6 +41,7 @@ import pandas as pd
 
 import snr_core as snr
 from config_io import read_config
+from custom_boxes import ALERT_DEFAULTS as CUSTOM_BOX_DEFAULTS
 import telegram_notify as tg
 import trendline as tl
 
@@ -71,6 +72,7 @@ DEFAULTS: dict[str, Any] = {
     "resistance_top_third": {"enabled": True, "zone_min": 2 / 3},
     "box_enter": {"enabled": True},
     "box_in_out": {"enabled": True},
+    "custom_box_reversal": dict(CUSTOM_BOX_DEFAULTS),
     "trendline_near": {
         "enabled": True,
         "kinds": ["curve", "line"],
@@ -126,6 +128,8 @@ def merge_config(user: dict | None) -> dict:
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(value) or value < 0):
         raise ValueError("supertrend_bollinger_pullback.cooldown_minutes must be finite and nonnegative")
+    from custom_box_alerts import validate
+    validate(merged['custom_box_reversal'])
     return merged
 
 

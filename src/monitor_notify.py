@@ -98,9 +98,22 @@ class MonitorNotifier:
         self.config.reload()
         if not self.config.telegram_enabled:
             self.set_enabled(False)
+        box_reason = None
+        # Deleting, pausing or editing a notification box also invalidates its
+        # queued old-version messages. An already in-flight HTTP call cannot be
+        # recalled. No other notification's delivery policy changes here.
+        with db.read_session(self.db_path) as conn:
+            alert = conn.execute('SELECT kind,box_type,code FROM telegram_alerts WHERE id=?', (job.alert_id,)).fetchone()
+            if alert and alert['kind'] == 'custom_box_reversal':
+                parts = alert['box_type'].split(':')
+                saved = conn.execute('SELECT enabled,revision,code FROM custom_notification_boxes WHERE id=?',
+                                     (parts[1],)).fetchone() if len(parts) == 4 else None
+                if (not self.config.enabled('custom_box_reversal') or not saved or not saved['enabled']
+                        or f'v{saved["revision"]}' != parts[2] or saved['code'] != alert['code']):
+                    box_reason = 'box_changed_or_disabled'
         with self._lock:
             reason = ('stopped' if self._stop.is_set() else
-                      'paused' if not self._enabled or job.epoch != self._epoch else None)
+                      'paused' if not self._enabled or job.epoch != self._epoch else box_reason)
             if reason is None:
                 # Once marked in-flight, an HTTP request may complete after pause/stop.
                 self._in_flight = job.alert_id

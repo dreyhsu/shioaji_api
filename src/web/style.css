@@ -232,3 +232,11 @@ footer { color: var(--muted); font-size: 12px; text-align: center; padding: 0 20
   box-shadow: 0 2px 8px #0006;
 }
 .curve-tooltip[hidden] { display: none; }
+/* Independent observation boxes share prices across chart timeframes. */
+.custom-box-panel { padding:8px 12px; border-top:1px solid #334155; font-size:12px; }
+.custom-box-row,.custom-box-editor { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:6px 0; }
+.custom-box-row span { flex:1; min-width:220px; }
+.custom-box-editor[hidden] { display:none; }
+.custom-box-editor input[type=number] { width:100px; }
+.custom-box-editor input:not([type=checkbox]) { color:inherit; background:transparent; border:1px solid #64748b; border-radius:4px; padding:5px; }
+#custom-box-status { color:#c0cad6; }

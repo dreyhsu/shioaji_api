@@ -25,6 +25,7 @@ function element() {
   get('timeframes').querySelectorAll = () => [];
   const saved = [], events = [];
   const chart = { timeframe: '1m', displayedTimeframe: '1m', switchingTimeframe: false,
+    customBoxDrawing: null, boxExitDrawing: null,
     draw: { kind: null, anchors: [], revision: 0 }, CODE: 'TMFR1', updateHint() {}, refresh() {}, hideCurveHover() {},
     finishCurveDrag() {}, curvePoints: anchors => anchors,
     chart: { removeSeries() {} }, Event: class { constructor(type) { this.type = type; } },
@@ -72,6 +73,7 @@ function element() {
     fetchRead: async () => ({ ok: true, json: async () => lines }),
     renderPreview() {}, renderOrders() {}, selectedContract: () => ({ code: 'TMF209912' }),
     entryAction: () => 'Buy',
+    coreEntryAtr: () => 100,
   };
   vm.createContext(trade);
   vm.runInContext(section(tradingSource, '  function curveLabel(', '  async function loadAccountMargin(')

@@ -33,6 +33,7 @@ const document = new Element();
 Object.assign(document, { getElementById: get, createElementNS: () => new Element(), dispatchEvent() {} });
 let xScale = 20, xOffset = 0, autoScale = true, options = { handleScroll: { pressedMouseMove: true }, handleScale: { mouseWheel: true } };
 const timeScale = { width: () => 300, coordinateToLogical: x => (x - xOffset) / xScale,
+  getVisibleLogicalRange: () => null,
   options: () => ({ barSpacing: xScale }),
   timeToCoordinate: time => ((time - 1000) / 60) * xScale + xOffset };
 const chart = { timeScale: () => timeScale, panes: () => [{ getHeight: () => 500 }],
@@ -43,6 +44,10 @@ const candles = { coordinateToPrice: y => 500 - y, priceToCoordinate: p => 500 -
 const requests = [], alerts = [], frames = new Map();
 let frameId = 0, fetchImpl = async () => ({ ok: true });
 const context = { document, chart, candles, LWC: { LineSeries: 0 }, PANE_PRICE: 0,
+  customBoxDrawing: null, boxExitDrawing: null,
+  displayedCode: 'TMFR1', loadedLimits: new Map([['1h',300]]),
+  supertrend: {setData(){},latest:()=>null}, supertrendAi: {setData(){},setVisible(){}},
+  supertrendPriceLabel: null, supertrendAiEnabled: true, updateWindowSettings(){},
   CurveHover: require('../src/web/curve_hover.js'), switchingTimeframe: false, timeframe: '1h', displayedTimeframe: '1h',
   CODE: 'TMFR1', canDraw: () => true, hideCurveHover() {}, refresh() {},
   lastBars: Array.from({ length: 15 }, (_, i) => ({ time: 1000 + i * 60 })),

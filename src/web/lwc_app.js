@@ -32,6 +32,7 @@ const params = new URLSearchParams(location.search);
 let CODE = params.get('code') || '';
 let displayedCode = null;
 let boxExitDrawing = null;
+let customBoxDrawing = null;
 let DAYS = Number(params.get('days')) || 0;
 let curveHoverPixels = 8;
 let hoverCurves = [];
@@ -221,6 +222,11 @@ function initChart() {
   candles.attachPrimitive(pnlPrimitive);
 
   chart.subscribeCrosshairMove(onCrosshairMove);
+  customBoxDrawing = window.CustomBoxChart?.attach(chart,candles,document.getElementById('chart'), {
+    code:() => displayedCode, timeframe:() => displayedTimeframe, anchor:anchorFromPoint,
+    busy:() => switchingTimeframe || Boolean(boxDrag.hit) || Boolean(tradeLevelDrag.part),
+    cancelOthers:() => { setDrawing(null); boxExitDrawing?.cancel(); },
+  });
   boxExitDrawing = window.BoxExitChart?.attach(chart,candles,document.getElementById('chart'), {
     code:() => displayedCode, timeframe:() => displayedTimeframe, anchor:anchorFromPoint,
     hint:text => { const el=document.getElementById('draw-hint'); el.hidden=!text; el.textContent=text; },
@@ -445,6 +451,7 @@ const HINTS = {
 };
 
 function setDrawing(kind) {
+  if (kind) customBoxDrawing?.cancelDrawing();
   if (kind) boxExitDrawing?.cancel();
   hideCurveHover();
   if (kind && (switchingTimeframe || displayedTimeframe !== timeframe
@@ -855,6 +862,7 @@ const MIN_BOX_HEIGHT = 1;
 const boxDrag = { hit: null, startY: 0, startTop: 0, startBottom: 0, moved: false, autoScale: true };
 
 function boxHitAt(el, event) {
+  if (customBoxDrawing?.isDrawing()) return null;
   if (draw.kind) return null; // drawing a trendline owns the clicks
   const rect = el.getBoundingClientRect();
   const x = event.clientX - rect.left;
@@ -1189,6 +1197,7 @@ async function selectChartCode(code) {
 }
 window.SNRChart = { setTradeOrder, refresh: () => refresh(), showContract:selectChartCode,
   async drawBox(order,done) {
+    customBoxDrawing?.cancelDrawing();
     await selectChartCode(order.contract_code);
     if (displayedCode !== order.contract_code) throw new Error('月份合約圖表尚未就緒');
     if (tradeOrder?.id !== order.id || !tradeOrder.risk_editable) return;
@@ -1266,6 +1275,7 @@ async function selectTimeframe(next) {
   if (!chart) return;
   if (next === timeframe || boxDrag.hit) return;
   const previous = timeframe;
+  customBoxDrawing?.cancelDrawing();
   timeframe = next;
   updateWindowSettings();
   switchingTimeframe = true;
@@ -1306,10 +1316,12 @@ async function refreshChart() {
   if (request !== chartRequest || draw.drag) return;
 
   const switched = displayedTimeframe !== payload.timeframe;
+  const codeSwitched = displayedCode !== payload.code;
   const previousFirst = lastBars[0]?.time;
   const previousRange = chart.timeScale().getVisibleLogicalRange();
   displayedTimeframe = payload.timeframe;
   displayedCode = payload.code;
+  if (codeSwitched) customBoxDrawing?.changed();
   document.getElementById('chart-code').textContent = `圖表商品：${displayedCode}`;
   hasMoreBars = Boolean(payload.has_more);
   lastBars = payload.bars || [];
@@ -1328,6 +1340,7 @@ async function refreshChart() {
   applyingChart = true;
   try {
     candles.setData(lastBars);
+    customBoxDrawing?.refresh();
     boxExitDrawing?.refresh();
     applySeries(payload.series || []);
     supertrend.setData(payload.supertrend);
@@ -1360,6 +1373,7 @@ async function refreshChart() {
 
     renderLegendRows();
     renderTrendlineList(payload.trendlines || []);
+    customBoxDrawing?.reload().catch(error => console.error('notification boxes',error));
     if (!lastBars.length) {
       document.getElementById('legend-ohlc').textContent = '';
       framed = false;

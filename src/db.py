@@ -422,6 +422,8 @@ def _migrate_trendline_timeframes(conn):
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
+    from custom_boxes import SCHEMA as CUSTOM_BOX_SCHEMA
+    conn.executescript(CUSTOM_BOX_SCHEMA)
     from position_manager import SCHEMA as POSITION_SCHEMA
     from pnl_calendar import SCHEMA as PNL_SCHEMA
     from latency_trace import SCHEMA as LATENCY_SCHEMA

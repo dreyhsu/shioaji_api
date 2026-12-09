@@ -111,6 +111,12 @@ async def _lifespan(_app):
 app = FastAPI(title="TMF S/R monitor", lifespan=_lifespan)
 app.include_router(mock_router)
 
+from custom_box_routes import create_router as create_custom_box_router
+app.include_router(create_custom_box_router(lambda: dict(
+    db_path=CONFIG['db_path'], code=CONFIG['code'],
+    mode='mock' if _mock_runtime() is not None else CONFIG.get('mode', 'simulation'),
+    now=_dashboard_now)))
+
 # Keep calendar configuration and replay locking separate from chart loading.
 def _pnl_context():
     runtime = getattr(app.state, 'mock_runtime', None)

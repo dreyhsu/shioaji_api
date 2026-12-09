@@ -86,6 +86,31 @@ def test_blocked_delivery_does_not_hold_monitor_connection_and_uses_one_worker(d
     assert all(row['ok'] == 1 for row in d.conn.execute('SELECT ok FROM telegram_alerts'))
 
 
+@pytest.mark.parametrize('change', ['delete', 'pause', 'edit', 'rule_pause', 'none'])
+def test_custom_box_queued_messages_follow_current_saved_version(delivery, change):
+    d=delivery
+    started,release=d.gate(),d.gate();calls=[]
+    def send(message):
+        calls.append(message)
+        if message=='blocker':
+            started.set();assert release.wait(5)
+        return True
+    worker=d.create(send)
+    assert d.claim(worker,'blocker') and started.wait(3)
+    d.conn.execute('INSERT INTO custom_notification_boxes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ('draw-1','production','TMFR1','test',42150,41200,1,2,'15m',1,1,'2026-12-04 08:40','2026-12-04 08:40'))
+    d.conn.commit()
+    candidate=ar.Candidate('custom_box_reversal','custom:draw-1:v1:top',False,'box alert')
+    assert monitor.send_rule(d.conn,d.config,d.alerts,candidate,'2026-12-04 09:15',notifier=worker)
+    if change=='delete': d.conn.execute("DELETE FROM custom_notification_boxes WHERE id='draw-1'")
+    if change=='pause': d.conn.execute("UPDATE custom_notification_boxes SET enabled=0 WHERE id='draw-1'")
+    if change=='edit': d.conn.execute("UPDATE custom_notification_boxes SET revision=2 WHERE id='draw-1'")
+    if change=='rule_pause': d.alerts_path.write_text('{"custom_box_reversal":{"enabled":false}}')
+    d.conn.commit();release.set()
+    eventually(lambda: worker.snapshot()['failed']+worker.snapshot()['sent']==2)
+    assert calls==(['blocker','box alert'] if change=='none' else ['blocker'])
+
+
 def test_queue_full_is_recorded_without_blocking_or_replaying(delivery):
     d = delivery
     started, release = d.gate(), d.gate()

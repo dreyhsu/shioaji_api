@@ -29,6 +29,7 @@ import supertrend_alerts
 from session_open_alerts import SessionOpenAlerts
 from supertrend_near_alerts import SupertrendNearAlerts
 from pullback_alerts import PullbackAlerts
+from custom_box_alerts import CustomBoxAlerts, live_source_ready
 import indicator_coverage as coverage
 from monitor_notify import MonitorNotifier
 from latency_trace import LatencyRecorder
@@ -592,6 +593,7 @@ class MonitorRuntime:
         self.open_alerts = SessionOpenAlerts(config.code, config.mode, started_at=clock())
         self.near_alerts = SupertrendNearAlerts()
         self.pullback_alerts = PullbackAlerts()
+        self.custom_box_alerts = CustomBoxAlerts(started_at=clock())
         self.audit_path = Path(config.db_path).resolve().parent / 'logs' / 'monitor.log'
         conn.executescript('''
             CREATE TABLE IF NOT EXISTS monitor_fetch_events (
@@ -924,6 +926,18 @@ class MonitorRuntime:
                 for alert_id, candidate in jobs:
                     enqueue_claimed_rule(self.conn, self.config, candidate, alert_id, notifier=self.notifier)
             self._check_pullback_alerts(calendar, now)
+            # Notification windows are local; older history gaps do not suppress
+            # them. Still validate tick mode/owner/generation even if all bars
+            # currently came from broker history (_stream_readiness's fast path).
+            custom_source = Path(self.config.fetcher_db).resolve()
+            custom_health = mh.read_health(custom_source.parent / '.health' / custom_source.name / 'tick-fetcher.json')
+            custom_quote = next((row for row in quotes if row['code'] == self.config.code), None)
+            custom_ready = live_source_ready(custom_quote, custom_health,
+                code=self.config.code, mode=self.config.mode, source_db=str(custom_source),
+                now=now, stale_seconds=self.settings.tick_stale_seconds)
+            self.custom_box_alerts.step(self.conn, self.config, self.alerts, calendar, now,
+                stream_ready=custom_ready, notifier=self.notifier,
+                lag_seconds=self.settings.bar_lag_seconds)
             self.signals_ready = ready
             state = self.last_state
             self.last_fetch = self.monotonic()
@@ -964,6 +978,7 @@ class MonitorRuntime:
         except Exception as error:
             self.conn.rollback()
             self.open_alerts.suspend(now)
+            self.custom_box_alerts.suspend(now)
             self.publisher.publish(state='failed', operation=None, validation_pending=True,
                                    error={'kind': error_kind(error), 'type': type(error).__name__})
             log(f'fetch monitor failed: {error_kind(error)}: {type(error).__name__}')
