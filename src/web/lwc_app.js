@@ -29,7 +29,9 @@ const C = {
 };
 
 const params = new URLSearchParams(location.search);
-const CODE = params.get('code') || '';
+let CODE = params.get('code') || '';
+let displayedCode = null;
+let boxExitDrawing = null;
 let DAYS = Number(params.get('days')) || 0;
 let curveHoverPixels = 8;
 let hoverCurves = [];
@@ -219,6 +221,10 @@ function initChart() {
   candles.attachPrimitive(pnlPrimitive);
 
   chart.subscribeCrosshairMove(onCrosshairMove);
+  boxExitDrawing = window.BoxExitChart?.attach(chart,candles,document.getElementById('chart'), {
+    code:() => displayedCode, timeframe:() => displayedTimeframe, anchor:anchorFromPoint,
+    hint:text => { const el=document.getElementById('draw-hint'); el.hidden=!text; el.textContent=text; },
+  });
   listenForCurveHover(document.getElementById('chart'));
   chart.timeScale().subscribeVisibleLogicalRangeChange(hideCurveHover);
   chart.timeScale().subscribeVisibleLogicalRangeChange(loadOlderBars);
@@ -439,6 +445,7 @@ const HINTS = {
 };
 
 function setDrawing(kind) {
+  if (kind) boxExitDrawing?.cancel();
   hideCurveHover();
   if (kind && (switchingTimeframe || displayedTimeframe !== timeframe
     || !canDraw(kind, timeframe))) return;
@@ -983,6 +990,8 @@ function tradeLevelAutoscaleInfo(original) {
   if (Number.isFinite(entry) && entry > 0) levels.push(entry);
   const fibonacci = window.CoreFibonacci?.model(tradeOrder);
   if (fibonacci) levels.push(fibonacci.extreme);
+  const box = window.BoxExitChart?.model(tradeOrder);
+  if (box) levels.push(box.top,box.bottom,box.price);
   if (!levels.length) return info;
   return {
     ...info,
@@ -1003,11 +1012,12 @@ function setTradeOrder(order) {
     : null;
   const changed = !tradeOrder || !next || tradeOrder.id !== next.id;
   const scaleKey = next
-    ? [next.id, next.filled_quantity, next.exit_filled_quantity, next.price, next.avg_fill_price, next.stop_price, next.target_price, next.curve_price, next.position_role, next.profit_lock_peak_points].join('|')
+    ? [next.id, next.filled_quantity, next.exit_filled_quantity, next.price, next.avg_fill_price, next.stop_price, next.target_price, next.curve_price, next.position_role, next.profit_lock_peak_points, JSON.stringify(next.box_exit)].join('|')
     : null;
   const scaleChanged = scaleKey !== tradeLevelScaleKey;
   if (changed) clearTradePriceLines();
   tradeOrder = next;
+  boxExitDrawing?.setOrder(next);
   tradePnlHovered = pnlPrimitive?.setOrder(next) ?? false;
   if (candles && scaleChanged) {
     candles.applyOptions({ autoscaleInfoProvider: tradeLevelAutoscaleInfo });
@@ -1030,6 +1040,7 @@ function setTradeOrder(order) {
     stop = entry - direction * (tradeOrder.stop_atr_multiplier ?? 0.5) * Number(tradeOrder.atr);
     target = entry + direction * (tradeOrder.target_atr_multiplier ?? 2) * Number(tradeOrder.atr);
   }
+  if (tradeOrder.take_profit_mode === 'box') target = null;
   const specs = {
     entry: {
       price: entry,
@@ -1048,7 +1059,10 @@ function setTradeOrder(order) {
   if (range) {
     const basis = filled ? `持倉 ${tradeOrder.filled_quantity - Number(tradeOrder.exit_filled_quantity || 0)}/${tradeOrder.quantity} 口 · 成交均價` : '限價委託預覽 · 尚未成交';
     const curvePrice = tradeOrder.curve_price;
-    const targetText = Number(tradeOrder.curve_id)
+    const boxModel = window.BoxExitChart?.model(tradeOrder);
+    const targetText = tradeOrder.take_profit_mode === 'box'
+      ? `箱體回測 ${boxModel?.retest_percent ?? '—'}% · 界線 ${boxModel?.price ?? '待畫箱體'}`
+      : Number(tradeOrder.curve_id)
       ? `${tradeOrder.curve_timeframe || ''} 曲線停利 ${curvePrice === null || curvePrice === undefined ? '—' : Number(curvePrice).toLocaleString('en-US')}（1m 收盤穿越）`
       : `停利 ${target === null ? '—' : Number(target).toLocaleString('en-US')}`;
     range.textContent = `${tradeOrder.contract_code} ${tradeOrder.action === 'Buy' ? '多單' : '空單'} · ${basis} ${entry.toLocaleString('en-US')} · 停損 ${stop === null ? '—' : Number(stop).toLocaleString('en-US')} · ${targetText}`;
@@ -1166,7 +1180,22 @@ function listenForTradeLevelEdits(el) {
   }, true);
 }
 
-window.SNRChart = { setTradeOrder, refresh: () => refresh() };
+async function selectChartCode(code) {
+  if (code && displayedCode === code) return;
+  const previous=CODE;
+  setDrawing(null); boxExitDrawing?.cancel();
+  CODE=code; framed=false;
+  try { await refreshChart(); } catch(error) { CODE=previous; throw error; }
+}
+window.SNRChart = { setTradeOrder, refresh: () => refresh(), showContract:selectChartCode,
+  async drawBox(order,done) {
+    await selectChartCode(order.contract_code);
+    if (displayedCode !== order.contract_code) throw new Error('月份合約圖表尚未就緒');
+    if (tradeOrder?.id !== order.id || !tradeOrder.risk_editable) return;
+    boxExitDrawing?.begin(order,done);
+  },
+};
+document.getElementById('signal-chart').addEventListener('click',() => selectChartCode('').catch(error => window.TradingUI?.message(error.message,true)));
 
 function boxKey(box) {
   const body = { box_type: box.box_type, created_time: box.created_time };
@@ -1280,6 +1309,8 @@ async function refreshChart() {
   const previousFirst = lastBars[0]?.time;
   const previousRange = chart.timeScale().getVisibleLogicalRange();
   displayedTimeframe = payload.timeframe;
+  displayedCode = payload.code;
+  document.getElementById('chart-code').textContent = `圖表商品：${displayedCode}`;
   hasMoreBars = Boolean(payload.has_more);
   lastBars = payload.bars || [];
   if (draw.kind && draw.anchors.some(anchor => barIndex(anchor.time) < 0)) {
@@ -1297,6 +1328,7 @@ async function refreshChart() {
   applyingChart = true;
   try {
     candles.setData(lastBars);
+    boxExitDrawing?.refresh();
     applySeries(payload.series || []);
     supertrend.setData(payload.supertrend);
     supertrendAi.setData(payload.supertrend_ai);

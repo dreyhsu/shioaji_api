@@ -34,7 +34,26 @@ class TradeCurveSelectionIn(BaseModel):
     curve_id: int | None = None
 
 
+class BoxExitIn(BaseModel):
+    model_config = {'extra':'forbid'}
+    contract_code: str = Field(min_length=1, max_length=24)
+    top: float = Field(gt=0, allow_inf_nan=False, strict=True)
+    bottom: float = Field(gt=0, allow_inf_nan=False, strict=True)
+    start_time: int = Field(ge=0, strict=True)
+    end_time: int = Field(ge=0, strict=True)
+    timeframe: Literal['1m', '5m', '15m', '1h']
+    retest_percent: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_geometry(self):
+        if self.top <= self.bottom or self.end_time <= self.start_time:
+            raise ValueError('箱頂須高於箱底，結束時間須晚於開始時間')
+        return self
+
+
 class TradeRiskSettingsIn(BaseModel):
+    take_profit_mode: Literal['standard', 'box'] | None = None
+    box_exit: BoxExitIn | None = None
     curve_id: int | None = Field(default=None, ge=1)
     stop_price: float | None = Field(gt=0, allow_inf_nan=False)
     target_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)

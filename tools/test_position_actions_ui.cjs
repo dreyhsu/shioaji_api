@@ -8,7 +8,7 @@ const calls = [], confirmations = [], messages = [];
 let confirm = true;
 const ctx = {
   state:{ simulation:true,mock:false,orders:[],coreSupertrends:{MONTH:{value:19000,source_time:'2026-11-24 10:00'}},corePolicy:{} },
-  positionBusy:new Set(),renderOrders(){},number:String,
+  positionBusy:new Set(),riskErrors:new Map(),riskDrafts:new Map(),renderOrders(){},number:String,
   confirmOperation: async(text)=>{confirmations.push(text);return confirm;},
   tradeFetch:async(url,options)=>{calls.push({url,...options});return {ok:true,json:async()=>({id:'core_new'})};},
   message:(...args)=>messages.push(args),refreshTrading:async()=>{},
@@ -33,12 +33,18 @@ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('  function co
   confirm=true;
   await Promise.all([ctx.positionAction(order,false),ctx.positionAction(order,false)]);
   assert.equal(calls.length,count+1); // busy claim is taken before confirmation
+  ctx.riskErrors.set('convert','Input should be a valid boolean');
+  ctx.riskDrafts.set('convert',{risk_revision:3,stop_price:39300});
+  ctx.state.editingId='convert';
   await ctx.positionAction({...order,id:'convert',position_revision:'new-version'},true);
   assert.equal(calls.at(-1).method,'PUT');
   assert.equal(calls.at(-1).url,'/api/trading/positions/convert/core');
   assert.match(confirmations.at(-1),/取消畫線停利/);
   assert.match(confirmations.at(-1),/10 ATR/);
   assert.equal(ctx.state.selectedId,'core_new');
+  assert.equal(ctx.state.editingId,null);
+  assert.equal(ctx.riskErrors.has('convert'),false);
+  assert.equal(ctx.riskDrafts.get('convert').risk_revision,3);
   assert.equal(ctx.positionBusy.size,0);
   ctx.state.atr=9999;
   ctx.state.coreEntryAtr=300;

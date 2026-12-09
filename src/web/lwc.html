@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TMF S/R 監控</title>
-  <link rel="stylesheet" href="/static/style.css?v=risk-editor-controls-1">
+  <link rel="stylesheet" href="/static/style.css?v=box-exit-1">
   <script src="/static/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -56,6 +56,7 @@
         <span id="trade-mode" class="trade-badge">連線中…</span>
       </div>
       <div id="trade-connection" class="trade-connection">等待 Shioaji 連線</div>
+      <div id="trade-gate-error" class="trade-connection bad" role="status" hidden></div>
       <label class="trade-field">商品月份
         <select id="trade-contract" disabled><option value="">載入合約中…</option></select>
       </label>
@@ -173,6 +174,7 @@
         </div>
         <button type="button" id="draw-line">畫線</button>
         <button type="button" id="draw-curve">曲線</button>
+        <button type="button" id="signal-chart">訊號圖</button>
         <button type="button" id="draw-done" hidden>完成</button>
         <button type="button" id="recent" title="顯示最近 120 根 K 棒">最近</button>
         <button type="button" id="fit">全部</button>
@@ -180,9 +182,17 @@
     </div>
     <div class="chart-note">1m／5m／15m／1h 可畫直線與曲線，各週期線條皆可選作進場或出場條件，並支援 Telegram 提醒。支撐／阻力箱依 15m 計算，交易風控 ATR 仍依 1h 計算。</div>
     <div id="trade-chart-range" class="trade-chart-range" role="status">選取右側委託／部位，在圖表查看進場、停損與停利價位。</div>
+    <div id="chart-code" class="chart-note" aria-live="polite"></div>
     <form id="risk-editor" class="risk-editor" hidden>
       <div class="risk-editor-heading"><strong>編輯出場</strong><button id="risk-close" type="button">退出編輯</button></div>
       <label>停利方式 <select id="risk-mode" aria-label="停利方式"></select></label>
+      <div id="risk-box-settings" hidden>
+        <button id="risk-box-draw" type="button">切到月份圖並畫箱體</button>
+        <label>箱頂 <input id="risk-box-top" type="number" min="0" step="any" aria-label="箱頂"></label>
+        <label>箱底 <input id="risk-box-bottom" type="number" min="0" step="any" aria-label="箱底"></label>
+        <label>可回測箱高 % <input id="risk-box-percent" type="number" min="0" max="100" step="1" aria-label="可回測箱高百分比"></label>
+        <span id="risk-box-preview" role="status"></span>
+      </div>
       <label>Target <input id="risk-target" type="number" min="0" aria-label="Target 價格"></label>
       <label>Stop <input id="risk-stop" required type="number" min="0" aria-label="Stop 價格"></label>
       <label class="risk-check"><input id="risk-breakeven" type="checkbox"><span id="risk-breakeven-label">自動保本</span></label>
@@ -215,13 +225,14 @@
 
   <script src="/static/status.js?v=without-history-tables-1"></script>
   <script src="/static/boxes_primitive.js?v=sr-toggle-1"></script>
-  <script src="/static/core_fibonacci.js?v=core-fib-1"></script>
+  <script src="/static/core_fibonacci.js?v=box-exit-1"></script>
+  <script src="/static/box_exit_chart.js?v=box-exit-1"></script>
   <script src="/static/pnl_primitive.js?v=core-fib-1"></script>
   <script src="/static/curve_hover.js?v=1"></script>
   <script src="/static/supertrend_primitive.js?v=ai-toggle-1"></script>
-  <script src="/static/lwc_app.js?v=core-fib-1"></script>
+  <script src="/static/lwc_app.js?v=box-exit-1"></script>
   <script src="/static/latency.js?v=1"></script>
-  <script src="/static/trading.js?v=risk-editor-controls-2"></script>
+  <script src="/static/trading.js?v=core-risk-booleans-20261207-2"></script>
   <script src="/static/mock_replay.js?v=curve-tabs-2"></script>
 </body>
 </html>

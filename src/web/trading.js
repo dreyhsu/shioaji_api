@@ -240,8 +240,9 @@
       : protection
         ? `固定出場：${protection.fixed_exit ? '監控中' : '受影響'} · 保本：${protection.breakeven ? '監控中' : '受影響'} · 曲線出場：${protection.curve_exit ? '監控中' : '暫停'} · 券商端保護：待核對`
         : (quoteReady ? '自動市價出場：啟用' : '自動出場已啟用；等待行情 tick');
-    if (info.reconciliation_error) connection.textContent = info.reconciliation_error;
-    else if (selected && info.manual_order_errors?.[selected.code]) connection.textContent = info.manual_order_errors[selected.code];
+    const gateError = $('trade-gate-error');
+    gateError.textContent = info.reconciliation_error || (selected && info.manual_order_errors?.[selected.code]) || '';
+    gateError.hidden = !gateError.textContent;
     if (info.pending_external_risk) $('auto-exit-state').textContent += ` · ${info.pending_external_risk} 筆接管部位待設定出場（未啟用保護）`;
     if (info.pending_default_atr) $('auto-exit-state').textContent += ` · ${info.pending_default_atr} 筆等待 1h ATR 計算固定停損／停利；保本及回撤仍依有效 tick 監控`;
     if (info.atr_config_error) $('auto-exit-state').textContent += ' · ATR 倍數設定無效，沿用上一份有效值；尚無有效值時使用 0.5／2';
@@ -490,6 +491,7 @@
       breakeven_trigger_points: order.breakeven_trigger_points,
       breakeven_offset_points: order.breakeven_offset_points,
       profit_lock_enabled: pendingAdoption || Boolean(order.profit_lock_enabled),
+      ...(order.take_profit_mode === 'box' ? { take_profit_mode:'box',box_exit:{...order.box_exit} } : {}),
       risk_revision: Number(order.risk_revision) };
   }
 
@@ -525,7 +527,7 @@
       curve_timeframe: state.curves.find((curve) => Number(curve.id) === Number(values.curve_id))?.timeframe || order.curve_timeframe,
       curve_kind: state.curves.find((curve) => Number(curve.id) === Number(values.curve_id))?.kind || order.curve_kind,
       stop_price: values.stop_price !== '' && Number.isFinite(stop) && stop > 0 ? stop : order.stop_price,
-      target_price: values.curve_id ? null : values.target_price !== '' && Number.isFinite(target) && target > 0 ? target : order.target_price,
+      target_price: values.curve_id || values.take_profit_mode === 'box' ? null : values.target_price !== '' && Number.isFinite(target) && target > 0 ? target : order.target_price,
       curve_price: curvePrice(values.curve_id, order) };
   }
 
@@ -545,6 +547,7 @@
     riskNotice = '';
     renderOrders();
     $('risk-editor').scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    if (order.take_profit_mode==='box') window.SNRChart?.showContract?.(order.contract_code)?.catch(error=>message(error.message,true));
   }
 
   function changeCoreGiveback(raw) {
@@ -565,17 +568,19 @@
     editor.hidden = !editable;
     if (editable) {
       const values = riskDrafts.get(order.id) || riskValues(order);
+      const boxMode = values.take_profit_mode === 'box';
       const mode = $('risk-mode');
-      const optionsKey = exitCurves().map((item) => `${item.id}:${item.kind}:${item.timeframe}:${item.label}`).join('|') + '|' + values.curve_id;
+      const optionsKey = exitCurves().map((item) => `${item.id}:${item.kind}:${item.timeframe}:${item.label}`).join('|') + '|' + values.curve_id + '|' + order.position_role;
       if (curveOptionsKey !== optionsKey) {
         mode.replaceChildren(new Option('固定 target／stop', ''));
-        for (const curve of exitCurves()) mode.add(new Option(curveLabel(curve), String(curve.id)));
+        mode.add(new Option('箱體回測停利（逐單啟用）','box'));
+        if (order.position_role !== 'core') for (const curve of exitCurves()) mode.add(new Option(curveLabel(curve), String(curve.id)));
         if (values.curve_id && !exitCurves().some((item) => Number(item.id) === Number(values.curve_id))) {
           mode.add(new Option(`線條 #${values.curve_id}（暫不可用）`, String(values.curve_id)));
         }
         curveOptionsKey = optionsKey;
       }
-      mode.value = values.curve_id ? String(values.curve_id) : '';
+      mode.value = boxMode ? 'box' : values.curve_id ? String(values.curve_id) : '';
       const target = values.curve_id ? curvePrice(values.curve_id, order) : values.target_price;
       const tick = Number(order.contract_tick) || 1;
       for (const [key, value] of [['stop', values.stop_price], ['target', target]]) {
@@ -583,9 +588,9 @@
         input.step = tick;
         if (document.activeElement !== input) input.value = value ?? '';
       }
-      $('risk-target').readOnly = Boolean(values.curve_id);
+      $('risk-target').readOnly = Boolean(values.curve_id) || boxMode;
       $('risk-stop').required = order.position_role !== 'core' || order.stop_price != null;
-      $('risk-target').required = !values.curve_id && order.position_role !== 'core';
+      $('risk-target').required = !boxMode && !values.curve_id && order.position_role !== 'core';
       $('risk-target').placeholder = values.curve_id && target == null ? '線條暫不可用' : '';
       $('risk-breakeven').checked = values.breakeven_enabled;
       $('risk-profit-lock').checked = values.profit_lock_enabled;
@@ -614,10 +619,10 @@
       $('risk-state').textContent = status;
       $('risk-state').classList.toggle('bad', stale || riskErrors.has(order.id));
       for (const input of editor.querySelectorAll('input, select, button')) input.disabled = riskSaving.has(order.id);
-      $('risk-core-settings').hidden = order.position_role !== 'core';
+      $('risk-core-settings').hidden = order.position_role !== 'core' || boxMode;
       $('risk-core-giveback-number').disabled = order.position_role !== 'core' || riskSaving.has(order.id);
       if (order.position_role === 'core') {
-        for (const id of ['risk-mode','risk-breakeven','risk-breakeven-trigger','risk-breakeven-offset','risk-profit-lock']) $(id).disabled = true;
+        for (const id of ['risk-breakeven','risk-breakeven-trigger','risk-breakeven-offset','risk-profit-lock']) $(id).disabled = true;
         const percent = Number(values.core_profit_lock_giveback_ratio) * 100;
         const validPercent = validCoreGiveback(values.core_profit_lock_giveback_ratio);
         const trigger = Number(values.core_profit_lock_trigger_points);
@@ -638,8 +643,23 @@
           : ' 底單 Target／Stop 可逐單修改。';
         $('risk-state').textContent += values.core_supertrend_enabled ? ' 同向 SuperTrend 追蹤已開啟。' : ' SuperTrend 追蹤已關閉，使用手動 Stop 與回撤保護。';
       }
+      $('risk-box-settings').hidden = !boxMode;
+      if (boxMode) {
+        for (const id of ['risk-breakeven','risk-profit-lock','risk-breakeven-trigger','risk-breakeven-offset']) $(id).disabled=true;
+        for (const [key,id] of [['top','risk-box-top'],['bottom','risk-box-bottom'],['retest_percent','risk-box-percent']]) {
+          if (document.activeElement !== $(id)) $(id).value=values.box_exit?.[key] ?? '';
+        }
+        const box=window.BoxExitChart?.model({...order,...values});
+        $('risk-box-preview').textContent=box
+          ? `${order.contract_code} · ${order.action==='Sell'?'跌破箱底後反彈':'突破箱頂後回落'}至 ${number(box.price)} 出場；箱高 ${number(box.top-box.bottom)} 點，回測 ${number(box.retest_percent)}%。${order.box_breakout_at?'已確認突破。':'儲存後等待有效 tick 突破。'}原 Stop ${number(values.stop_price)} 仍有效。`
+          : '先在月份圖點兩個對角畫箱體，再設定可回測箱高百分比；按儲存才生效。';
+        $('risk-profit-lock-state').textContent='箱體模式取代固定保本與百分比回撤保本，原 Stop 保留且仍可能先觸發。';
+        $('risk-state').textContent += ' 箱體草稿只作顯示；儲存後才變更此單風控。';
+        $('risk-target').value='';
+      }
       $('risk-save').disabled = riskSaving.has(order.id) || !riskDrafts.has(order.id) || stale
-        || order.position_role === 'core' && !validCoreGiveback(values.core_profit_lock_giveback_ratio);
+        || !boxMode && order.position_role === 'core' && !validCoreGiveback(values.core_profit_lock_giveback_ratio)
+        || boxMode && !window.BoxExitChart?.model({...order,...values});
     }
     window.SNRChart?.setTradeOrder(editable ? effectiveRiskOrder(order) : null);
   }
@@ -648,6 +668,23 @@
     const order = state.orders.find((item) => item.id === id);
     if (!order) return;
     const draft = riskDrafts.get(id) || riskValues(order);
+    if (curveId === 'box') {
+      updateRiskDraft(id,{take_profit_mode:'box',curve_id:null,target_price:null,
+        breakeven_enabled:false,profit_lock_enabled:false,
+        box_exit:draft.box_exit || {contract_code:order.contract_code,top:null,bottom:null,
+          start_time:0,end_time:0,timeframe:'15m',retest_percent:order.box_exit_default_percent ?? 33}});
+      window.SNRChart?.showContract?.(order.contract_code)?.catch(error=>message(error.message,true));
+      return;
+    }
+    if (draft.take_profit_mode === 'box') {
+      const previous=order.box_previous_exit || order;
+      const defaults=riskValues({...order,take_profit_mode:'standard',target_price:null});
+      updateRiskDraft(id,{take_profit_mode:'standard',box_exit:null,curve_id:curveId,
+        target_price:curveId ? null : previous.target_price ?? defaults.target_price ?? order.default_target_price,
+        breakeven_enabled:order.position_role==='core' ? false : Boolean(previous.breakeven_enabled ?? true),
+        profit_lock_enabled:Boolean(previous.profit_lock_enabled ?? true)});
+      return;
+    }
     const cancelling = !curveId && Boolean(draft.curve_id);
     const patch = { curve_id: curveId };
     if (cancelling) {
@@ -666,20 +703,43 @@
     }
   }
 
+  function riskErrorMessage(detail) {
+    if (!Array.isArray(detail)) return detail?.message || detail;
+    const labels = {breakeven_enabled:'固定保本開關', profit_lock_enabled:'回撤保本開關',
+      core_supertrend_enabled:'SuperTrend 追蹤開關', confirmed:'確認狀態'};
+    return detail.map(item => {
+      const field = item.loc?.at(-1);
+      return `${labels[field] || field || '出場設定'}：${item.msg}`;
+    }).join('；');
+  }
+
   async function saveRisk(event) {
     event.preventDefault();
     const id = state.selectedId;
     const draft = riskDrafts.get(id);
     if (!draft || state.editingId !== id || riskSaving.has(id)) return;
-    if (Object.hasOwn(draft, 'core_profit_lock_giveback_ratio') && !validCoreGiveback(draft.core_profit_lock_giveback_ratio)) {
+    if (draft.take_profit_mode !== 'box' && Object.hasOwn(draft, 'core_profit_lock_giveback_ratio') && !validCoreGiveback(draft.core_profit_lock_giveback_ratio)) {
       riskErrors.set(id, '請輸入 0–100 的整數百分比。');
       renderRiskEditor();
       return;
     }
     const payload = { ...draft, stop_price: draft.stop_price == null || draft.stop_price === '' ? null : Number(draft.stop_price),
+      breakeven_enabled: Boolean(draft.breakeven_enabled),
+      profit_lock_enabled: Boolean(draft.profit_lock_enabled),
       breakeven_trigger_points: Number(draft.breakeven_trigger_points),
       breakeven_offset_points: Number(draft.breakeven_offset_points),
       target_price: draft.curve_id || draft.target_price == null || draft.target_price === '' ? null : Number(draft.target_price) };
+    if (draft.core_supertrend_enabled != null) {
+      payload.core_supertrend_enabled = Boolean(draft.core_supertrend_enabled);
+    }
+    if (draft.take_profit_mode === 'box') {
+      const order=state.orders.find(item => item.id===id);
+      const box=window.BoxExitChart?.model({...order,...draft});
+      if (!box) { riskErrors.set(id,'請先完成有效箱體及 0–100% 回測比例。'); renderRiskEditor(); return; }
+      payload.box_exit={...draft.box_exit,top:Number(draft.box_exit.top),bottom:Number(draft.box_exit.bottom),retest_percent:Number(draft.box_exit.retest_percent)};
+      payload.target_price=null; payload.curve_id=null;
+      payload.breakeven_enabled=false; payload.profit_lock_enabled=false;
+    }
     if (Object.hasOwn(draft, 'core_profit_lock_giveback_ratio')) {
       payload.core_profit_lock_giveback_ratio = Number(draft.core_profit_lock_giveback_ratio);
       payload.core_profit_lock_trigger_points = Number(draft.core_profit_lock_trigger_points);
@@ -698,7 +758,7 @@
           payload.confirmed = true;
           continue;
         }
-        if (!response.ok) throw new Error(result.detail?.message || (Array.isArray(result.detail) ? result.detail.map((item) => item.msg).join('；') : result.detail) || '儲存出場設定失敗');
+        if (!response.ok) throw new Error(riskErrorMessage(result.detail) || '儲存出場設定失敗');
         riskDrafts.delete(id);
         riskErrors.delete(id);
         state.orders = state.orders.map((item) => item.id === id ? result : item);
@@ -806,9 +866,10 @@
       if (cancelErrors.has(order.id)) actions.push(`<span class="cancel-error" role="alert">${escapeHtml(cancelErrors.get(order.id))}</span>`);
       const actionMarkup = actions.length ? `<div class="managed-order-actions">${actions.join('')}</div>` : '';
       const coreSummary = `${order.target_price == null ? order.core_risk_version === 2 && !order.core_target_manual ? '固定停利待初始化' : '無固定停利' : `固定停利 ${number(order.target_price)}`} · 允許回吐 ${number((order.profit_lock_giveback_ratio ?? .5) * 100, 2)}% · ${order.core_supertrend_enabled === false ? 'SuperTrend 追蹤已關閉' : '同向 1h SuperTrend 追蹤'}`;
+      const boxSummary = `箱體回測 ${number(order.box_exit?.retest_percent)}% · 出場界線 ${number(order.box_exit_price)} · ${order.box_breakout_at ? '突破後監控回測' : '等待突破'}`;
       return `<div class="managed-order ${selected ? 'selected' : ''}" data-order-id="${escapeHtml(order.id)}" tabindex="0">
         <div class="managed-order-main"><b>${order.broker_octype === 'Cover' ? '平倉委託' : order.position_role === 'core' ? '底單' : '波段單'} · ${escapeHtml(order.contract_code)} · ${side} ${quantityLabel}</b><br>
-          <span class="managed-order-sub">${order.order_origin === 'external_order' ? 'App 委託已納管 · ' : order.order_origin === 'external_position' ? 'App 部位已納管 · ' : ''}${entryLabel} ${number(entry)} · ${order.broker_octype === 'Cover' ? '券商確認為平倉委託' : `停損 ${number(order.stop_price)} · ${order.position_role === 'core' ? coreSummary : order.curve_id ? `${order.curve_timeframe || ''} ${order.curve_kind === 'line' ? '直線' : '曲線'}；tick 碰線停利` : `固定停利 ${number(order.target_price)}`}`}</span>
+          <span class="managed-order-sub">${order.order_origin === 'external_order' ? 'App 委託已納管 · ' : order.order_origin === 'external_position' ? 'App 部位已納管 · ' : ''}${entryLabel} ${number(entry)} · ${order.broker_octype === 'Cover' ? '券商確認為平倉委託' : `停損 ${number(order.stop_price)} · ${order.take_profit_mode === 'box' ? boxSummary : order.position_role === 'core' ? coreSummary : order.curve_id ? `${order.curve_timeframe || ''} ${order.curve_kind === 'line' ? '直線' : '曲線'}；tick 碰線停利` : `固定停利 ${number(order.target_price)}`}`}</span>
           ${order.strategy_managed ? `<br><span class="managed-order-sub">策略成本 ${number(order.strategy_entry_price)} · 券商承接 ${escapeHtml((order.broker_backing_lots || []).map((lot) => `${lot.quantity}口 @ ${number(lot.broker_entry_price)}`).join('、') || '待成交核對')} · 可平 ${order.manageable_quantity} 口</span>` : ''}
         </div><span class="order-status ${order.active ? 'active' : ''}">${escapeHtml(orderStatus(order))}</span>${actionMarkup}</div>`;
     }).join('');
@@ -858,7 +919,9 @@
       }
     }
     const description = core
-      ? `轉換時鎖定 1h ATR（預估 ${number(atr,2)}）。\n新停損：${number(previewStop)}（2 ATR，保留較嚴格原停損）；固定停利：${number(preview.target)}（10 ATR）。\n同向 1h SuperTrend ±1 ATR 只收緊停損；方向不同仍可轉換。\n取消畫線停利與固定保本；保留已生效保護。\n最高浮盈達 ${number(policy.profit_lock_trigger_points ?? 1000)} 點後，依 config 比例回撤保護；從切換後有效 tick 起追蹤。`
+      ? order.take_profit_mode === 'box'
+        ? `轉換底單並鎖定 1h ATR（預估 ${number(atr,2)}）。\n停損 ${number(previewStop)}，保留較嚴格既有保護。\n保留此單已儲存箱體與 ${number(order.box_exit?.retest_percent)}% 回測停利；不啟用固定 target、固定保本或百分比回撤保本。\n同向 1h SuperTrend ±1 ATR 仍可收緊 Stop。`
+        : `轉換時鎖定 1h ATR（預估 ${number(atr,2)}）。\n新停損：${number(previewStop)}（2 ATR，保留較嚴格原停損）；固定停利：${number(preview.target)}（10 ATR）。\n同向 1h SuperTrend ±1 ATR 只收緊停損；方向不同仍可轉換。\n取消畫線停利與固定保本；保留已生效保護。\n最高浮盈達 ${number(policy.profit_lock_trigger_points ?? 1000)} 點後，依 config 比例回撤保護；從切換後有效 tick 起追蹤。`
       : `以市價 MKT / IOC 平掉本單全部剩餘 ${order.manageable_quantity} 口。\n有未成交進場餘量時，先撤餘量再核對平倉。\n一次只送一筆 IOC，未全成交時請核對餘量再操作。`;
     positionBusy.add(order.id);
     renderOrders();
@@ -870,6 +933,14 @@
       });
       const result = await response.json();
       if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : result.detail?.message || '操作未完成');
+      if (core) {
+        // Conversion succeeded independently of any earlier risk edit failure.
+        // Retain unsaved drafts, but close the old editor; revision checking
+        // requires reviewing/restoring a stale wave draft before it can save.
+        riskErrors.delete(order.id);
+        if (result.id) riskErrors.delete(result.id);
+        state.editingId = null;
+      }
       message(core ? '底單設定已保存。' : '平倉要求已接受，請查看券商成交與剩餘口數。');
       if (core && result.id) state.selectedId=result.id;
       await refreshTrading();
@@ -1141,7 +1212,24 @@
   $('entry-cancel').addEventListener('click', () => controlEntry(true));
 
   $('risk-editor').addEventListener('submit', saveRisk);
-  $('risk-mode').addEventListener('change', (event) => changeRiskMode(state.selectedId, event.target.value ? Number(event.target.value) : null));
+  $('risk-mode').addEventListener('change', (event) => changeRiskMode(state.selectedId, event.target.value === 'box' ? 'box' : event.target.value ? Number(event.target.value) : null));
+  $('risk-box-draw').addEventListener('click',async () => {
+    const id=state.editingId, order=state.orders.find(item=>item.id===id);
+    if (!order || state.selectedId!==id) return;
+    try {
+      await window.SNRChart.drawBox(effectiveRiskOrder(order),box => {
+        if (state.editingId!==id || state.selectedId!==id) return;
+        const draft=riskDrafts.get(id);
+        if (draft?.take_profit_mode==='box') updateRiskDraft(id,{box_exit:{...draft.box_exit,...box}});
+      });
+    } catch(error) { message(error.message,true); }
+  });
+  for (const [id,key] of [['risk-box-top','top'],['risk-box-bottom','bottom'],['risk-box-percent','retest_percent']]) {
+    $(id).addEventListener('input',event => {
+      const draft=riskDrafts.get(state.selectedId);
+      if (draft?.take_profit_mode==='box') updateRiskDraft(state.selectedId,{box_exit:{...draft.box_exit,[key]:event.target.value===''?null:Number(event.target.value)}});
+    });
+  }
   for (const key of ['stop', 'target']) {
     $('risk-' + key).addEventListener('input', (event) => updateRiskDraft(state.selectedId, { [key + '_price']: event.target.value }));
   }

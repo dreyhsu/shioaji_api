@@ -36,6 +36,7 @@ const ctx = { state: { selectedId: 'a', editingId: 'a', curves: [], orders: [ord
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/web/core_fibonacci.js'),'utf8'),ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/web/box_exit_chart.js'),'utf8'),ctx);
 vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.indexOf('  async function loadCurves(')) + editor, ctx);
 (async () => {
   ctx.renderRiskEditor();
@@ -89,7 +90,7 @@ vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.in
     assert.equal(get('risk-mode').value, String(curve.id));
   }
   assert.deepEqual(get('risk-mode').options.map((option) => option.text),
-    ['固定 target／stop', '[1m] 曲線 #1', '[5m] 曲線 #2', '[1h] 曲線 #3', '[15m] 曲線 #4']);
+    ['固定 target／stop', '箱體回測停利（逐單啟用）', '[1m] 曲線 #1', '[5m] 曲線 #2', '[1h] 曲線 #3', '[15m] 曲線 #4']);
   await ctx.saveRisk({ preventDefault() {} });
   assert.equal(calls[1].payload.curve_id, 4);
   assert.equal(calls[1].payload.target_price, null);
@@ -151,6 +152,12 @@ vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.in
   assert.equal(calls.at(-1).payload.stop_price,19900);
   assert.equal(calls.at(-1).payload.core_supertrend_enabled,false);
   assert.equal(calls.at(-1).payload.core_profit_lock_giveback_ratio,.5);
+  for (const flag of [0,1]) {
+    ctx.updateRiskDraft(core.id,{core_supertrend_enabled:flag});
+    await ctx.saveRisk({preventDefault(){}});
+    assert.equal(calls.at(-1).payload.core_supertrend_enabled,Boolean(flag));
+  }
+  assert.match(ctx.riskErrorMessage([{loc:['body','core_supertrend_enabled'],msg:'Input should be a valid boolean'}]), /SuperTrend 追蹤開關/);
   for (const percent of [30,70,80]) {
     ctx.updateRiskDraft(core.id,{core_profit_lock_giveback_ratio:percent/100});
     assert.equal(get('risk-core-giveback').value,percent);
@@ -221,6 +228,51 @@ vm.runInContext(source.slice(source.indexOf('  function curveLabel('), source.in
   ctx.openRiskEditor('b');
   ctx.renderRiskEditor();
   assert.equal(get('risk-core-giveback-number').disabled,true);
+  const boxCalls=calls.length;
+  const wave=ctx.state.orders.find(item=>item.id==='b');
+  Object.assign(wave,{action:'Sell',contract_code:'TMFL6',box_exit_default_percent:33});
+  ctx.changeRiskMode('b','box');
+  assert.equal(calls.length,boxCalls);
+  assert.equal(ctx.riskDrafts.get('b').box_exit.retest_percent,33);
+  assert.equal(get('risk-save').disabled,true);
+  ctx.updateRiskDraft('b',{box_exit:{...ctx.riskDrafts.get('b').box_exit,
+    top:40800,bottom:40458,start_time:10,end_time:20}});
+  assert.match(get('risk-box-preview').textContent,/40571/);
+  assert.equal(get('risk-breakeven').disabled,true);
+  assert.equal(get('risk-profit-lock').disabled,true);
+  ctx.closeRiskEditor();
+  assert.equal(chartOrders.at(-1),null);
+  assert.equal(calls.length,boxCalls);
+  ctx.openRiskEditor('b');
+  await ctx.saveRisk({preventDefault(){}});
+  assert.equal(calls.at(-1).payload.take_profit_mode,'box');
+  assert.equal(calls.at(-1).payload.profit_lock_enabled,false);
+  assert.equal(calls.at(-1).payload.breakeven_enabled,false);
+  assert.equal(calls.at(-1).payload.target_price,null);
+  assert.equal(calls.at(-1).payload.stop_price,19000);
+  assert.equal(calls.at(-1).payload.box_exit.retest_percent,33);
+  // SQLite-backed box_previous_exit stores flags as 0/1. Switching back to
+  // Target/Stop must send strict JSON booleans without changing either choice.
+  for (const side of ['Sell','Buy']) {
+    for (const flag of [0,1]) {
+      const savedBox=ctx.state.orders.find(item=>item.id==='b');
+      Object.assign(savedBox,{action:side,take_profit_mode:'box',
+        box_previous_exit:{target_price:21000,breakeven_enabled:flag,profit_lock_enabled:1-flag}});
+      ctx.riskDrafts.delete('b');
+      ctx.openRiskEditor('b');
+      ctx.changeRiskMode('b',null);
+      assert.equal(ctx.riskDrafts.get('b').breakeven_enabled,Boolean(flag));
+      assert.equal(ctx.riskDrafts.get('b').profit_lock_enabled,Boolean(1-flag));
+      // Also tolerate an already-open draft containing numeric flags.
+      ctx.updateRiskDraft('b',{breakeven_enabled:flag,profit_lock_enabled:1-flag});
+      await ctx.saveRisk({preventDefault(){}});
+      assert.equal(calls.at(-1).payload.take_profit_mode,'standard');
+      assert.equal(calls.at(-1).payload.breakeven_enabled,Boolean(flag));
+      assert.equal(calls.at(-1).payload.profit_lock_enabled,Boolean(1-flag));
+      assert.equal(typeof calls.at(-1).payload.breakeven_enabled,'boolean');
+      assert.equal(typeof calls.at(-1).payload.profit_lock_enabled,'boolean');
+    }
+  }
   assert.ok(!source.includes('<table>'));
   console.log('Risk editor: order isolation, numeric/slider sync, invalid input, close/reopen and no implicit saves passed');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

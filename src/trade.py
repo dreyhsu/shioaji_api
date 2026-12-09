@@ -69,7 +69,8 @@ class Command(BaseModel):
                 # Omission means preserve the setting; explicit False means disable.
                 payload.pop('profit_lock_enabled', None)
             if self.name == 'update_risk':
-                for key in ('core_profit_lock_trigger_points', 'core_profit_lock_giveback_ratio', 'core_supertrend_enabled'):
+                for key in ('core_profit_lock_trigger_points', 'core_profit_lock_giveback_ratio', 'core_supertrend_enabled',
+                            'take_profit_mode', 'box_exit'):
                     if payload.get(key) is None:
                         payload.pop(key, None)  # keep existing persistent command identities
             return payload

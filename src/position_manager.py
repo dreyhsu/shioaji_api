@@ -119,6 +119,12 @@ class PositionManager:
                                 (identity,*self._scope())).fetchone()
         return self._strategy(json.loads(stored[0])) if stored else None
 
+    def manages_order(self, identity):
+        """A broker source stays strategy-owned even after its strategy closes."""
+        with db.read_session(self.s.db_path) as conn:
+            return conn.execute('SELECT 1 FROM core_positions WHERE origin_order_id=? AND code=? '
+                                'AND simulation=?', (identity, *self._scope())).fetchone() is not None
+
     def ensure_waves(self, groups=None):
         """Give companion waves stable economics before any broker lot moves."""
         strategies=self.cores()
@@ -131,7 +137,7 @@ class PositionManager:
             if (source['id'] in represented or group(source) not in groups or source.get('broker_octype')=='Cover'
                     or source.get('exit_trade_id') or source.get('exit_status') or source['entry_status'] in {'unknown','submitting'}):
                 continue
-            row=dict(source,position_role='swing',origin_order_id=source['id'],account_key=self.account_key(),
+            row=dict(source,position_role='swing',origin_order_id=source['id'],account_key=self.source_account_key(source),
                      source_filled_seen=int(source['filled_quantity']),filled_quantity=remaining(source),
                      quantity=source['quantity']-int(source.get('exit_filled_quantity') or 0),
                      exit_filled_quantity=0,external_exit_quantity=0,avg_exit_price=None,allocation_version=0,_strategy_position=True,
@@ -467,6 +473,9 @@ class PositionManager:
             supertrend_error=None if st else '月份合約 1h SuperTrend 待初始化；回撤保護仍使用有效 tick',
             stop_effective_at=now, previous_stop_price=stop, created_at=now, updated_at=now,
             risk_revision=int(source.get('risk_revision') or 0)+1, active=1, _core_position=True,_strategy_position=True)
+        if row.get('take_profit_mode') == 'box':
+            # An explicitly saved exit mode follows the strategy role change.
+            row.update(core_target_manual=True,profit_lock_enabled=0)
         if conversion:
             floors = [source.get('breakeven_price'), source.get('profit_lock_price')]
             for floor in floors:
@@ -608,6 +617,20 @@ class PositionManager:
     def account_key(self):
         import external_reconciliation as er
         return er.account_key(self.s._api.futopt_account)
+
+    def source_account_key(self, source):
+        """Risk editing after scheduled logout uses the original broker identity."""
+        if self.s._api is not None:
+            return self.account_key()
+        with db.read_session(self.s.db_path) as conn:
+            identity = conn.execute(
+                'SELECT account_key, broker_trade_id FROM broker_order_identities WHERE order_id=?',
+                (source['id'],)).fetchone()
+        if (identity and identity['account_key'] and source.get('entry_trade_id')
+                and identity['broker_trade_id'] == source['entry_trade_id']):
+            return identity['account_key']
+        from trading import RiskConflict
+        raise RiskConflict('盤後缺少可核對的原單帳戶證據；請待 trade 登入後再儲存箱體')
 
     def _save_attempt(self, a, *, insert=False, fills=None):
         with closing(db.connect(self.s.db_path)) as conn, conn:
@@ -824,6 +847,26 @@ class PositionManager:
                 uncertain.add(pair)
                 continue
             delta=attempt['filled_quantity']-attempt['settled_quantity']
+            # Open-position lots can change before the SDK execution report.
+            # A zero/newly unchanged fill count is not proof of an App close.
+            # Keep the old allocations until both cumulative views agree.
+            if not self.offline_book():
+                current=sum(remaining(r) for r in all_rows.values() if group(r)==pair)
+                added=sum(max(0,r['filled_quantity']-attempt.get('source_filled',{}).get(i,0))
+                          for i,r in all_rows.items() if group(r)==pair
+                          and (i in attempt.get('source_filled',{}) or i in physical))
+                reduction=sum(attempt['before'].values())+added-current
+                if reduction!=attempt['filled_quantity']:
+                    blocked.add(pair)
+                    uncertain.add(pair)
+                    continue
+            if attempt['filled_quantity'] and attempt['average_price'] is None:
+                blocked.add(pair)
+                uncertain.add(pair)
+                continue
+            if not delta and attempt['state'] not in TERMINAL:
+                blocked.add(pair)
+                continue
             staged={i:dict(r) for i,r in all_rows.items()}
             if delta and self.offline_book():
                 left=delta
@@ -846,7 +889,8 @@ class PositionManager:
             if delta:
                 current=sum(remaining(r) for r in staged.values() if group(r)==pair)
                 added=sum(max(0,r['filled_quantity']-attempt.get('source_filled',{}).get(i,0))
-                          for i,r in staged.items() if group(r)==pair)
+                          for i,r in staged.items() if group(r)==pair
+                          and (i in attempt.get('source_filled',{}) or i in physical))
                 reduction=sum(attempt['before'].values())+added-current
                 if reduction!=attempt['filled_quantity']:
                     blocked.add(pair)

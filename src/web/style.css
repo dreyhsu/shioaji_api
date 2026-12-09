@@ -205,6 +205,9 @@ footer { color: var(--muted); font-size: 12px; text-align: center; padding: 0 20
 .risk-editor input:read-only { opacity: .65; }
 #risk-core-settings { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 #risk-core-settings[hidden] { display: none; }
+#risk-box-settings { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+#risk-box-settings[hidden] { display: none; }
+#risk-box-preview { flex-basis: 100%; color: var(--muted); font-size: 12px; }
 #risk-core-settings > label:first-child { flex-direction: row; align-items: center; min-width: 145px; }
 #risk-core-giveback { width: min(320px, 100%); accent-color: var(--accent, #42a5f5); }
 .risk-editor .risk-percent-input { flex-direction: row; align-items: center; }

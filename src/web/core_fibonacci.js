@@ -7,7 +7,7 @@
   const finite = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
   const format = (value) => Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
   function model(order) {
-    if (order?.position_role !== 'core' || order.broker_octype === 'Cover') return null;
+    if (order?.position_role !== 'core' || order.broker_octype === 'Cover' || order.take_profit_mode === 'box') return null;
     const entry = Number(order.avg_fill_price);
     const peak = Number(order.profit_lock_peak_points);
     if (!(entry > 0 && peak > 500) || !Number.isFinite(entry + peak)

@@ -1217,7 +1217,13 @@ class TradingService:
         entry = row.get("avg_fill_price")
         direction = 1 if row["action"] == "Buy" else -1
         updates = {}
-        if row.get('breakeven_enabled') and not row.get('breakeven_triggered_at'):
+        box_mode = row.get('take_profit_mode') == 'box'
+        if box_mode:
+            from box_exit import advance
+            quote = self._quotes.get(row['contract_code'])
+            if quote and quote['at'] >= pd.Timestamp(row['updated_at']):
+                updates.update(advance(row, price, quote['at']))
+        if not box_mode and row.get('breakeven_enabled') and not row.get('breakeven_triggered_at'):
             settings = self._order_breakeven_settings(row)
             if entry is not None and direction * (price - entry) > settings['breakeven_trigger_points']:
                 protection = align_tick(entry + direction * settings['breakeven_offset_points'],
@@ -1226,7 +1232,8 @@ class TradingService:
                 stop = protection if stop is None else max(stop, protection) if direction > 0 else min(stop, protection)
                 updates.update(stop_price=stop, breakeven_price=protection, levels_customized=1,
                                breakeven_triggered_at=self._now().isoformat(sep=' '))
-        updates.update(self._profit_lock_updates({**row, **updates}, price))
+        if not box_mode:
+            updates.update(self._profit_lock_updates({**row, **updates}, price))
         if not updates:
             return row
         risk_changed = int(any(key != 'profit_lock_peak_points' for key in updates))
@@ -1249,6 +1256,9 @@ class TradingService:
         return {} if row is None else dict(row)
 
     def _exit_signal(self, row: dict, price: float) -> str | None:
+        if row.get('take_profit_mode') == 'box':
+            return crossed_exit(row['action'],price,row.get('stop_price'),None) or (
+                'box' if row.get('box_exit_hit_at') else None)
         stop_signal = crossed_exit(row["action"], price, float(row["stop_price"]), None)
         if stop_signal:
             return stop_signal
@@ -1362,6 +1372,10 @@ class TradingService:
 
     @risk_locked
     def _try_auto_exit(self, row: dict, reason: str) -> None:
+        if self.positions.manages_order(row['id']):
+            # The strategy engine owns all exits, including closed strategies
+            # whose original broker lot now backs another surviving strategy.
+            return
         if self.positions.allocated().get(row['id']) or any(
                 (core['contract_code'],core['action']) == (row['contract_code'],row['action']) and core['active']
                 for core in self.positions.cores()):
@@ -1547,6 +1561,8 @@ class TradingService:
             if not row or not int(row["active"]):
                 continue
             if row.get('broker_octype') == 'Cover':
+                continue
+            if self.positions.manages_order(row['id']):
                 continue
             if not self.positions.wave_quantity(row) or self.positions.has_pending(row):
                 continue
@@ -1965,8 +1981,20 @@ class TradingService:
                              profit_lock_enabled: bool | None = None,
                              core_profit_lock_trigger_points: float | None = None,
                              core_profit_lock_giveback_ratio: float | None = None,
-                             core_supertrend_enabled: bool | None = None) -> dict:
+                             core_supertrend_enabled: bool | None = None,
+                             take_profit_mode: str | None = None,
+                             box_exit: dict | None = None) -> dict:
         strategy=self.positions.lookup(row_id)
+        if take_profit_mode == 'box' or strategy and strategy.get('take_profit_mode') == 'box':
+            from box_exit import update_risk
+            return update_risk(self,row_id,take_profit_mode=take_profit_mode,box_exit=box_exit,
+                curve_id=curve_id,stop_price=stop_price,target_price=target_price,
+                breakeven_enabled=breakeven_enabled,profit_lock_enabled=profit_lock_enabled,
+                risk_revision=risk_revision,confirmed=confirmed,
+                breakeven_trigger_points=breakeven_trigger_points,breakeven_offset_points=breakeven_offset_points,
+                core_supertrend_enabled=core_supertrend_enabled,
+                core_profit_lock_trigger_points=core_profit_lock_trigger_points,
+                core_profit_lock_giveback_ratio=core_profit_lock_giveback_ratio)
         if strategy and strategy.get('_core_position'):
             return self.positions.update_risk(row_id,curve_id=curve_id,stop_price=stop_price,target_price=target_price,
                 breakeven_enabled=breakeven_enabled,profit_lock_enabled=profit_lock_enabled,
@@ -2253,7 +2281,12 @@ class TradingService:
             "triggered_at", "trigger_reason", "last_quote", "last_quote_at", "active",
             "error", "created_at", "updated_at", "position_role", "manageable_quantity", "position_revision",
             "strategy_entry_price", "broker_backing_lots", "supertrend", "supertrend_error", "close_attempt", "core_position_id", "core_reserved_quantity", "origin_order_id", "strategy_managed",
+            "take_profit_mode", "box_exit", "box_breakout_at", "box_exit_hit_at", "box_previous_exit",
         )}
+        from box_exit import defaults as box_defaults, boundary as box_boundary
+        item['take_profit_mode'] = row.get('take_profit_mode', 'standard')
+        item['box_exit_default_percent'] = box_defaults(self)['retest_percent']
+        item['box_exit_price'] = box_boundary(row) if row.get('take_profit_mode') == 'box' else None
         item.update(self._order_breakeven_settings(row))
         item.update(stop_atr_multiplier=row.get('stop_atr_multiplier', 0.5),
                     target_atr_multiplier=row.get('target_atr_multiplier', 2.0))
@@ -2288,6 +2321,9 @@ class TradingService:
                               "breakeven": tick_ready and broker_ready and bool(row.get('active')) and bool(row.get("breakeven_enabled")),
                               "profit_lock": tick_ready and broker_ready and bars_ready and exit_enabled and bool(row.get('profit_lock_enabled')),
                               "broker_protection": "unverified"}
+        item['protection']['box_exit'] = tick_ready and broker_ready and exit_enabled and row.get('take_profit_mode') == 'box'
+        if row.get('take_profit_mode') == 'box':
+            item['protection']['fixed_target'] = False
         if quote is not None:
             item["last_quote"] = quote
         return item

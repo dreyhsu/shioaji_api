@@ -115,8 +115,13 @@ def apply_contract(service, row, limit):
     for price, stamp in prices:
         if hit or lock_hit:
             break
-        updated.update(fixed_breakeven(service, updated, price))
-        if pd.Timestamp(stamp) >= lock_since:
+        box_mode = row.get('take_profit_mode') == 'box'
+        if box_mode:
+            from box_exit import advance
+            updated.update(advance(updated, price, stamp))
+        else:
+            updated.update(fixed_breakeven(service, updated, price))
+        if not box_mode and pd.Timestamp(stamp) >= lock_since:
             updated.update(TradingService._profit_lock_updates(service, updated, price, policy=policy))
         stop = updated['stop_price']
         if levels:
@@ -125,13 +130,15 @@ def apply_contract(service, row, limit):
             lock = updated.get('profit_lock_price')
             if lock is not None:
                 stop = lock if stop is None else max(stop,lock) if row['action']=='Buy' else min(stop,lock)
-        target = None if row.get('curve_id') else row.get('target_price')
+        target = None if row.get('curve_id') or box_mode else row.get('target_price')
         if deferred and pd.Timestamp(stamp) < pd.Timestamp(deferred['effective_at']):
             stop, target = deferred['previous_stop'], deferred['previous_target']
             for floor in (updated.get('breakeven_price'), updated.get('profit_lock_price')):
                 if floor is not None:
                     stop = floor if stop is None else max(stop, floor) if row['action']=='Buy' else min(stop, floor)
         reason = crossed_exit(row['action'], price, stop, target)
+        if reason is None and box_mode and updated.get('box_exit_hit_at'):
+            reason = 'box'
         if reason:
             new_hit = reason, stamp
             if row.get('profit_lock_enabled') and updated.get('profit_lock_price') is not None and crossed_exit(

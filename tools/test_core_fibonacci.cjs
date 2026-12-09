@@ -70,6 +70,7 @@ ctx.tradePriceLines = {entry:null,stop:null,target:null};
 ctx.tradeLevelScaleKey = null;
 ctx.tradeOrder = null;
 ctx.tradePnlHovered = false;
+ctx.boxExitDrawing = null;
 ctx.candles = {
   applyOptions(options){this.autoscale = options.autoscaleInfoProvider;},
   createPriceLine(options){const line={applyOptions(){}};priceLines.add(line);return line;},

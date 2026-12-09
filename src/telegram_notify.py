@@ -116,7 +116,7 @@ def format_exit_fill(row: dict) -> str:
     price = lambda value: '待券商回報' if value is None else f'{value:,.2f}'
     points = ('待券商回報' if entry is None or exit_price is None else
               f"{(exit_price - entry) * (1 if row['action'] == 'Buy' else -1):+,.2f} 點")
-    reason = {'stop': '停損／保本', 'target': '固定停利', 'manual':'手動平倉',
+    reason = {'stop': '停損／保本', 'target': '固定停利', 'manual':'手動平倉', 'box':'箱體回測停利',
               'curve': '直線出場' if row.get('curve_kind') == 'line' else '曲線出場'}.get(
         row.get('trigger_reason'), row.get('trigger_reason') or '券商成交回報')
     return (
