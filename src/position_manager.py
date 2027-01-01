@@ -97,7 +97,7 @@ class PositionManager:
     def offline_book(self):
         return self.s.api_factory is not None and not callable(getattr(self.s._api,'list_position_detail',None))
 
-    def cores(self, *, include_closed=False, include_remaining=False):
+    def cores(self, *, include_closed=False, include_remaining=False, include_filled_expired=False):
         with db.read_session(self.s.db_path) as conn:
             suffix = (" AND (json_extract(document,'$.active')=1 OR id IN (SELECT id FROM core_positions "
                       "WHERE code=? AND simulation=? ORDER BY rowid DESC LIMIT 30)) ORDER BY rowid DESC") if include_closed else " AND json_extract(document,'$.active')=1 ORDER BY rowid"
@@ -105,6 +105,12 @@ class PositionManager:
                 suffix = (" AND (json_extract(document,'$.active')=1 OR "
                           "COALESCE(json_extract(document,'$.filled_quantity'),0)>"
                           "COALESCE(json_extract(document,'$.exit_filled_quantity'),0)) ORDER BY rowid")
+            if include_filled_expired and not include_closed:
+                suffix = """ AND (json_extract(document,'$.active')=1 OR
+                    (json_extract(document,'$.entry_expired_at') IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM managed_orders m WHERE m.id=core_positions.origin_order_id
+                        AND m.code=core_positions.code AND m.simulation=core_positions.simulation
+                        AND m.active=1 AND m.filled_quantity>m.exit_filled_quantity))) ORDER BY rowid"""
             rows = conn.execute('SELECT document FROM core_positions WHERE code=? AND simulation=?' + suffix,
                                 self._scope()*2 if include_closed else self._scope()).fetchall()
         return [self._strategy(json.loads(r[0])) for r in rows]
@@ -533,6 +539,72 @@ class PositionManager:
             raise RiskConfirmation('套用底單：鎖定 1h ATR，停損 2 ATR、停利 10 ATR；取消畫線停利及固定保本，保留較嚴格停損與回撤保護；確認套用？')
         return self.s._public_order(self.create_core(row, stop, st, conversion=True, risk_preview=preview))
 
+    def swing_preview(self, row):
+        """Use the latest closed-hour ATR, keeping every stronger saved floor."""
+        from trading import align_tick, stop_target_prices
+        atr = self.core_entry_atr()
+        stop, target = row.get('stop_price'), row.get('target_price')
+        if atr > 0:
+            candidate, target = stop_target_prices(row['action'], float(row['avg_fill_price']), atr, .5, 2.)
+            tick = float(row.get('contract_tick') or 1)
+            candidate, target = align_tick(candidate, tick), align_tick(target, tick)
+            stop = candidate if stop is None else max(stop, candidate) if row['action']=='Buy' else min(stop, candidate)
+        for floor in (row.get('breakeven_price'), row.get('profit_lock_price')):
+            if floor is not None:
+                stop = floor if stop is None else max(stop, floor) if row['action']=='Buy' else min(stop, floor)
+        return dict(atr=atr, stop_price=stop, target_price=None if row.get('take_profit_mode')=='box' else target,
+                    pending_atr=atr <= 0)
+
+    def convert_to_swing(self, identity, *, position_revision, risk_revision, confirmed=False, expected_atr=None):
+        """Change the strategy role in place; broker lots and economics stay owned."""
+        from trading import RiskConflict, RiskConfirmation
+        row = self.resolve(identity)
+        if row['position_revision'] != position_revision or row['risk_revision'] != risk_revision:
+            raise RiskConflict('部位或風控已更新，請重新核對後再轉為波段單')
+        if not row.get('_core_position'):
+            raise RiskConflict('此單目前不是底單，請重新整理')
+        self._guard(row)
+        with db.read_session(self.s.db_path) as conn:
+            hit = conn.execute('SELECT 1 FROM managed_tick_exit_hits WHERE order_id=?', (identity,)).fetchone()
+            lock_hit = conn.execute('SELECT hit_at FROM managed_profit_lock_ticks WHERE order_id=?', (identity,)).fetchone()
+        if (row.get('exit_status') or row.get('exit_trade_id') or row.get('triggered_at')
+                or row.get('box_exit_hit_at') or self.has_pending(row) or hit or (lock_hit and lock_hit['hit_at'])):
+            raise RiskConflict('此部位已有出場觸發或平倉流程，不能轉為波段單')
+        if not row.get('active') or remaining(row) <= 0 or row['entry_status'] not in TERMINAL:
+            raise ValueError('須有已確認的剩餘部位，且進場委託已結束才能轉為波段單')
+        preview = self.swing_preview(row)
+        if expected_atr is not None and not math.isclose(preview['atr'], expected_atr, rel_tol=0, abs_tol=1e-7):
+            raise RiskConflict('波段預覽的 1h ATR 已更新，請重新核對')
+        if not confirmed:
+            raise RiskConfirmation('轉為波段單：以最新 1h ATR 套用 0.5 ATR 停損／2 ATR 停利，保留較嚴格保護、成本與最高浮盈，停用底單 SuperTrend；'
+                                   '原模式啟用波段固定保本與分段回撤，箱體模式保留已儲存箱體；確認套用？')
+        now = mh.iso(self.s._now())
+        box_mode = row.get('take_profit_mode') == 'box'
+        desired = dict(row, position_role='swing', _core_position=False,
+                       core_supertrend_enabled=False, supertrend=None, supertrend_error=None, core_atr_error=None,
+                       atr=preview['atr'], stop_price=preview['stop_price'], target_price=preview['target_price'],
+                       stop_atr_multiplier=.5, target_atr_multiplier=2., levels_customized=int(not preview['pending_atr']),
+                       breakeven_enabled=int(not box_mode), profit_lock_enabled=int(not box_mode),
+                       risk_revision=risk_revision+1, updated_at=now)
+        keys = ('position_role', 'risk_revision', 'stop_price', 'target_price', 'atr',
+                'breakeven_enabled', 'breakeven_price', 'breakeven_triggered_at',
+                'breakeven_trigger_points', 'breakeven_offset_points',
+                'profit_lock_enabled', 'profit_lock_peak_points', 'profit_lock_price',
+                'profit_lock_triggered_at', 'profit_lock_started_at', 'core_supertrend_enabled',
+                'core_profit_lock_trigger_points', 'core_profit_lock_giveback_ratio',
+                'take_profit_mode', 'box_exit', 'box_breakout_at', 'avg_fill_price',
+                'stop_atr_multiplier', 'target_atr_multiplier',
+                'filled_quantity', 'exit_filled_quantity', 'external_exit_quantity')
+        policy = None if box_mode else self.s._profit_lock_policy().public()
+        with closing(db.connect(self.s.db_path)) as conn, conn:
+            save_core(conn, desired)
+            self.s._risk_settings_saved(conn, identity, now)
+            conn.execute('INSERT OR REPLACE INTO managed_tick_risk_rules VALUES (?,?)', (identity, now))
+            self._event(conn, identity, 'position_role_changed',
+                        before={key: row.get(key) for key in keys}, after={key: desired.get(key) for key in keys},
+                        broker_backing_lots=row['broker_backing_lots'], effective_at=now, profit_lock_policy=policy)
+        return self.s._public_order(desired)
+
     def _guard(self, row, allowed_attempt=None):
         s = self.s
         s.ensure_connected()
@@ -562,6 +634,23 @@ class PositionManager:
 
     def has_pending(self, row):
         return any(group(a) == group(row) for a in self.attempts())
+
+    def try_auto_close(self, row, reason):
+        try:
+            self.close(row['id'], confirmed=True, reason=reason)
+        except (ValueError, KeyError) as error:
+            # Only trace known local guard reasons, never arbitrary SDK text.
+            cause = {
+                '券商已有同方向平倉掛單，等待核對': 'app_cover_pending',
+                '月份合約有效 tick 或即時來源健康尚未就緒': 'quote_not_ready',
+                '既有交易指令結果未知，請先核對': 'command_unknown',
+                '既有平倉結果未知，請先核對': 'exit_unknown',
+                '此商品方向已有平倉處理中或結果待核對': 'exit_pending',
+                '目前不在可交易時段': 'outside_session',
+            }.get(str(error), type(error).__name__)
+            if self.s._position_checks_enabled() and not self.s._broker_ready:
+                cause = 'broker_not_ready'
+            self.s._record_exit_block(row, reason, cause)
 
     def close(self, identity, *, position_revision=None, confirmed=False, reason='manual'):
         from trading import RiskConflict, RiskConfirmation
@@ -765,7 +854,7 @@ class PositionManager:
         if not authoritative:
             return
         s = self.s
-        attempts, cores = self.attempts(), self.cores()
+        attempts, cores = self.attempts(), self.cores(include_filled_expired=True)
         attempt_before={a['id']:dict(a) for a in attempts}
         if not attempts and not cores:
             self.error = None
@@ -800,6 +889,8 @@ class PositionManager:
                     core['profit_lock_started_at']=mh.iso(s._now())
                 added=max(0,int(source['filled_quantity'])-core['source_filled_seen'])
                 if added:
+                    if core.get('entry_expired_at') and remaining(source):
+                        core['active'] = 1
                     new_fill_origins.add(core['origin_order_id'])
                     core['filled_quantity']+=added
                     core['source_filled_seen']=int(source['filled_quantity'])
@@ -815,7 +906,7 @@ class PositionManager:
                 core['entry_trade_id']=source['entry_trade_id']
                 core['entry_status']=source['entry_status']
                 with closing(db.connect(s.db_path)) as conn,conn:
-                    if core.get('core_risk_version') == 2:
+                    if core.get('_core_position') and core.get('core_risk_version') == 2:
                         previous = dict(core)
                         core.update(self.atr_core_supertrend(self.atr_core_levels(core, lock_atr=True)))
                         self.save_atr_core_levels(conn, core, previous)
@@ -991,11 +1082,15 @@ class PositionManager:
                 self._event(conn,attempt['position_id'],'exit_reconciled',attempt_id=attempt['id'],
                             filled_quantity=attempt['settled_quantity'],state=attempt['state'])
 
-    def protect(self):
+    def protect(self, *, ticks_only=False):
         from trading import align_tick
         s = self.s
         for row in self.cores():
             if not row['active'] or not remaining(row) or self.has_pending(row):
+                continue
+            if ticks_only:
+                if not s._defer_fast_exit(row):
+                    self._protect_tick(row)
                 continue
             if (not row.get('_core_position') and not row.get('atr') and not row.get('levels_customized')
                     and row.get('avg_fill_price')):
@@ -1011,17 +1106,23 @@ class PositionManager:
                         atr=None
                     self._wave_atr_cache=token,atr
                 atr=self._wave_atr_cache[1]
-                if atr is not None:
+                if atr is not None and math.isfinite(atr) and atr > 0:
+                    previous = dict(row)
                     stop,target=order_stop_target_prices(row,atr=atr)
                     direction=1 if row['action']=='Buy' else -1
                     for floor in (row.get('breakeven_price'),row.get('profit_lock_price'),row.get('stop_price')):
                         if floor is not None:
                             stop=max(stop,floor) if direction>0 else min(stop,floor)
                     row.update(atr=atr,stop_price=align_tick(stop,row['contract_tick']),
-                               target_price=None if row.get('curve_id') else align_tick(target,row['contract_tick']),
+                               target_price=None if row.get('curve_id') or row.get('take_profit_mode')=='box' else align_tick(target,row['contract_tick']),
                                risk_revision=row['risk_revision']+1,atr_initialized_at=mh.iso(s._now()))
                     with closing(db.connect(s.db_path)) as conn,conn:
+                        conn.execute('INSERT OR REPLACE INTO managed_deferred_risk VALUES (?,?,?,?)',
+                            (row['id'], mh.iso(s._now()), previous.get('stop_price'), previous.get('target_price')))
                         save_core(conn,row)
+                        self._event(conn,row['id'],'swing_atr_initialized',atr=atr,
+                            previous_stop=previous.get('stop_price'),previous_target=previous.get('target_price'),
+                            stop_price=row['stop_price'],target_price=row['target_price'])
             if row.get('_core_position') and row.get('core_risk_version') == 2:
                 previous = dict(row)
                 # Retry missing ATR on minute/data revisions; a successful
@@ -1054,25 +1155,26 @@ class PositionManager:
                     if row.get('stop_effective_at') and row['stop_price'] != old_stop:
                         conn.execute('INSERT OR IGNORE INTO core_stop_levels VALUES (?,?,?)',
                                      (row['id'],row['stop_effective_at'],row['stop_price']))
-            quote = s._fresh_risk_quote(row)
-            if quote is None:
-                continue
-            if hasattr(s,'load_quotes'):
-                from tick_protection import apply_contract
-                row = apply_contract(s,row,128 if row.get('curve_id') else 256)
-                with db.read_session(s.db_path) as conn:
-                    hit = conn.execute('SELECT reason FROM managed_tick_exit_hits WHERE order_id=?',(row['id'],)).fetchone()
-                reason = hit['reason'] if hit else s._exit_signal(row,quote) if row.get('curve_id') else None
-            else:
-                row=s._apply_breakeven(row,quote)
-                reason=s._exit_signal(row,quote)
-                with closing(db.connect(s.db_path)) as conn, conn:
-                    save_core(conn,row)
-            if reason and reason != 'curve_unavailable' and row['auto_exit'] and s.auto_exit_enabled():
-                try:
-                    self.close(row['id'],confirmed=True,reason=reason)
-                except (ValueError,KeyError):
-                    pass
+            self._protect_tick(row)
+
+    def _protect_tick(self, row):
+        s = self.s
+        quote = s._fresh_risk_quote(row)
+        if quote is None:
+            return
+        if hasattr(s,'load_quotes'):
+            from tick_protection import apply_contract
+            row = apply_contract(s,row,128 if row.get('curve_id') else 256)
+            with db.read_session(s.db_path) as conn:
+                hit = conn.execute('SELECT reason FROM managed_tick_exit_hits WHERE order_id=?',(row['id'],)).fetchone()
+            reason = hit['reason'] if hit else s._exit_signal(row,quote) if row.get('curve_id') else None
+        else:
+            row=s._apply_breakeven(row,quote)
+            reason=s._exit_signal(row,quote)
+            with closing(db.connect(s.db_path)) as conn, conn:
+                save_core(conn,row)
+        if reason and reason != 'curve_unavailable' and row['auto_exit'] and s.auto_exit_enabled():
+            self.try_auto_close(row, reason)
 
     def update_risk(self, identity, **payload):
         from trading import RiskConflict, RiskConfirmation, align_tick, crossed_exit

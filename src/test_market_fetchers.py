@@ -580,6 +580,41 @@ def test_quiet_open_stream_stays_stale_without_relogin(rig, cls):
     assert service.health['state'] == 'running' and service.health['quiet_codes'] == []
 
 
+def test_settlement_retires_only_expiring_month_at_1330(rig, monkeypatch):
+    original = FakeApi.__init__
+    def initialize(api):
+        original(api)
+        api.Contracts.Futures.TMF = {
+            code: NS(code=code, symbol=code, target_code='TMFA7' if code == 'TMFR1' else code,
+                     delivery_date='2027/01/20' if code == 'TMFA7' else '2026/12/16')
+            for code in ('TMFR1', 'TMFA7', 'TMFL6')}
+    monkeypatch.setattr(FakeApi, '__init__', initialize)
+    rig.advance('2026-12-16 13:28:58')
+    service = rig.create(codes=['TMFR1', 'TMFA7', 'TMFL6'])
+    service.calendar = mh.SessionCalendar.load(market_fetcher.ROOT / 'config/market_calendar.ini')
+    service.step()
+    api = rig.apis[0]
+    assert api.subscribed == ['TMFR1', 'TMFA7', 'TMFL6']
+    rig.advance('2026-12-16 13:29:59', 61)
+    api.tick(rig.now[0], code='TMFA7')
+    service.step()
+    assert service.health['state'] == 'stale' and service.health['quiet_codes'] == ['TMFL6']
+    rig.advance('2026-12-16 13:30')
+    api.tick(rig.now[0], code='TMFL6')
+    service.step()
+    health = mh.read_health(service.health_path)
+    assert health['state'] == 'running' and health['codes'] == ['TMFR1', 'TMFA7']
+    assert health['expired_codes'] == ['TMFL6'] and not health['quiet_codes']
+    assert any(row['code'] == 'TMFL6' for row in rows(service, 'market_risk_ticks'))
+    rig.advance('2026-12-16 15:01', 5460)
+    service.step()
+    assert rig.apis[-1].subscribed == ['TMFR1', 'TMFA7']
+    assert service.health['state'] == 'stale'
+    rig.apis[-1].tick(rig.now[0], code='TMFA7')
+    service.step()
+    assert service.health['state'] == 'running'
+
+
 def test_idle_contract_does_not_disconnect_other_live_subscriptions(rig):
     service = rig.create(codes=['TMFR1', 'TMFL6'])
     service.step()
@@ -790,3 +825,35 @@ def test_history_multiple_contracts_share_one_session_with_separate_cursors(rig)
     assert len(rows(service, 'market_fetcher_progress')) == 2
     service.step()
     assert calls == ['TMFR1', 'TMFK6']
+
+
+@pytest.mark.parametrize('runtime_class', [TickFetcher, KbarFetcher])
+def test_micro_and_mini_months_share_each_fetcher_session(rig, monkeypatch, runtime_class):
+    codes = ['TMFR1', 'TMFL6', 'TMFA7', 'MXFL6', 'MXFA7']
+    original = FakeApi.__init__
+    def initialize(api):
+        original(api)
+        api.Contracts.Futures = NS(**{root: {
+            code: NS(code=code, symbol=code, target_code='TMFL6' if code == 'TMFR1' else code)
+            for code in codes if code.startswith(root)} for root in ('TMF', 'MXF')})
+    monkeypatch.setattr(FakeApi, '__init__', initialize)
+    calls = []
+    def history(api, contract, *args, **kwargs):
+        calls.append(contract.code)
+        return pd.DataFrame([dict(minute_start=pd.Timestamp('2026-10-30 08:59'),
+            open=20000, high=20000, low=20000, close=20000, volume=1, amount=20000)])
+    service = rig.create(runtime_class, codes=codes,
+                         **({'fetch_history': history} if runtime_class is KbarFetcher else {}))
+    service.step()
+    assert len(rig.apis) == 1
+    api = rig.apis[0]
+    if runtime_class is KbarFetcher:
+        assert api.subscribed == [] and calls == codes
+        assert {row['code'] for row in rows(service, 'market_stream_bars')} == set(codes)
+        assert len(rows(service, 'market_fetcher_progress')) == len(codes)
+    else:
+        assert api.subscribed == codes
+        for code in codes[1:]:
+            api.tick(rig.now[0], code=code)
+        service.step()
+        assert {row['code'] for row in rows(service, 'market_latest_quotes')} == set(codes)

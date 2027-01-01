@@ -243,6 +243,8 @@ class TradingService:
         self._reconcile_error = None
         self._sync_ok = False
         self._last_external_sync = float('-inf')
+        self._last_history_backfill = float('-inf')
+        self._exit_blocks = {}
         self._entry_rebase = self._health_enabled
         self.curve_entry = CurveEntryController(self)
         self.entry_notifier = EntryNotifier(db_path, enabled=enable_telegram, alerts_path=alerts_path)
@@ -610,23 +612,34 @@ class TradingService:
 
     def _reconcile_external_closes(self, rows, actual, kwargs):
         """Only the broker worker reads accounting; throttle unresolved mismatches."""
+        expected = position_totals(rows)
+        backfill_only = not actual and not expected
+        previous = self._last_external_sync
+        if backfill_only:
+            previous = max(previous, self._last_history_backfill)
         if (not callable(getattr(self._api, 'list_profit_loss', None))
                 or not callable(getattr(self._api, 'list_profit_loss_detail', None))
-                or self._monotonic() - self._last_external_sync < self.health_settings.realized_sync_seconds):
+                or self._monotonic() - previous < self.health_settings.realized_sync_seconds):
             return
         with db.read_session(self.db_path) as conn:
             if pending_command(conn, self.code, 'simulation' if self.simulation else 'production'):
                 return
-            pending = {row['id']:dict(row) for row in conn.execute('''SELECT o.* FROM managed_orders o
-                JOIN pnl_order_metadata m ON m.order_id=o.id WHERE o.code=? AND o.simulation=?
-                AND o.external_exit_quantity>0 AND m.exit_error='broker_position_sync_pending_realized_detail' ''',
-                (self.code,int(self.simulation)))}
-            expected = position_totals(rows)
             lot_check = getattr(self, '_broker_lots_mismatch', None)
-            if (not pending and not any(quantity > actual.get(pair, 0) for pair, quantity in expected.items())
-                    and not (callable(lot_check) and lot_check(rows))):
-                return  # no missing position or execution details to reconcile
-            rows = list({**{row['id']:row for row in rows},**pending}.values())
+            if backfill_only:
+                # Historical reporting is optional and shares the broker worker.
+                # Never put its RPCs in front of an open position's protection.
+                if rows or self.positions.attempts():
+                    return
+                rows = [dict(row) for row in conn.execute('''SELECT o.* FROM managed_orders o
+                    JOIN pnl_order_metadata m ON m.order_id=o.id WHERE o.code=? AND o.simulation=?
+                    AND o.active=0 AND o.external_exit_quantity=o.filled_quantity AND o.filled_quantity>0
+                    AND o.exit_trade_id IS NULL AND m.exit_error='broker_position_sync_pending_realized_detail' ''',
+                    (self.code, int(self.simulation)))]
+                if not rows:
+                    return
+            elif (not any(quantity > actual.get(pair, 0) for pair, quantity in expected.items())
+                  and not (callable(lot_check) and lot_check(rows))):
+                return
             history = [dict(row) for row in conn.execute('''SELECT * FROM managed_orders
                 WHERE simulation=? AND filled_quantity>0''', (int(self.simulation),))]
             fills = {}
@@ -640,20 +653,43 @@ class TradingService:
         dates = [fill['fill_date'] for row in rows for fill in fills.get(row['id'], [])]
         if not dates:
             return
-        self._last_external_sync = self._monotonic()  # only actual attempts start the cooldown
+        if backfill_only:
+            self._last_history_backfill = self._monotonic()
+        else:
+            self._last_external_sync = self._monotonic()
         account = self._api.futopt_account
         key = er.account_key(account)
         today = self._now().date().isoformat()
         business_day = er.trading_day(self._now(), self._calendar) or today
         ends = [today] + ([business_day] if business_day > today else [])
         contracts = {row['contract_code'] for row in rows}
+        event = getattr(self, 'event', None)
+        try:
+            details, ranges = self._realized_details(account, min(dates), ends, contracts, kwargs)
+        except Exception as error:
+            if not backfill_only:
+                raise
+            if callable(event):
+                event('realized_backfill_deferred', error_type=type(error).__name__)
+            return
+        if callable(event):
+            event('external_close_checked', ranges=ranges,
+                  account_key=key, detail_count=len(details), details=details)
+        repairs = er.plan_external_closes(rows, history, fills, identities, details, actual, key, self._calendar, used,
+                                          entry_lots=getattr(self, '_broker_entry_lots', None),
+                                          backfill_only=backfill_only)
+        if not repairs:
+            return
+        self._commit_external_closes(repairs, account, actual, kwargs)
+
+    def _realized_details(self, account, begin, ends, contracts, kwargs):
         # Some broker accounting queries return no history when the upper bound
         # is a future business date. Read calendar-day history independently.
         # Each result's ephemeral detail IDs must be consumed before the next query.
         from collections import Counter
         merged, ranges = Counter(), []
         for end in ends:
-            summaries = self._api.list_profit_loss(account, begin_date=min(dates), end_date=end, **kwargs)
+            summaries = self._api.list_profit_loss(account, begin_date=begin, end_date=end, **kwargs)
             records, queried = [], set()
             for summary in summaries:
                 code = str(_value(summary, 'code', ''))
@@ -670,27 +706,12 @@ class TradingService:
             # Preserve identical actual fills; overlapping date queries do not
             # double their multiplicity or turn a partial close into a full one.
             merged |= Counter(json.dumps(record, sort_keys=True) for record in records)
-            ranges.append(dict(from_date=min(dates), to_date=end, detail_count=len(records)))
+            ranges.append(dict(from_date=begin, to_date=end, detail_count=len(records)))
         details = [json.loads(record) for record, count in merged.items() for _ in range(count)]
+        return details, ranges
+
+    def _commit_external_closes(self, repairs, account, actual, kwargs):
         event = getattr(self, 'event', None)
-        if callable(event):
-            event('external_close_checked', ranges=ranges,
-                  account_key=key, detail_count=len(details), details=details)
-        planning = []
-        for row in rows:
-            candidate = dict(row)
-            if row['id'] in pending and not row.get('exit_trade_id'):
-                # Reconstruct only the planner's pre-close quantity. The real
-                # persisted state remains the CAS/audit baseline below.
-                candidate.update(active=1,exit_filled_quantity=0,external_exit_quantity=0,exit_status=None)
-            planning.append(candidate)
-        repairs = er.plan_external_closes(planning, history, fills, identities, details, actual, key, self._calendar, used,
-                                          entry_lots=getattr(self, '_broker_entry_lots', None))
-        for repair in repairs:
-            if repair['before']['id'] in pending:
-                repair['before']=pending[repair['before']['id']]
-        if not repairs:
-            return
         # Accounting may take time. Recheck the whole account before committing.
         fresh = {}
         fresh_positions = self._api.list_positions(account, **kwargs)
@@ -738,7 +759,8 @@ class TradingService:
         if callable(event):
             event('external_positions_synchronized', adjustments=[dict(order_id=repair['before']['id'],
                 previous_remaining=int(repair['before']['filled_quantity']) - int(repair['before']['exit_filled_quantity']),
-                remaining=int(repair['before']['filled_quantity']) - int(repair['changes']['exit_filled_quantity']))
+                remaining=int(repair['before']['filled_quantity']) - int(
+                    repair['changes'].get('exit_filled_quantity', repair['before']['exit_filled_quantity'])))
                 for repair in repairs])
 
     def _reconcile_broker(self, trades):
@@ -852,6 +874,7 @@ class TradingService:
                     self._reconcile_error = '券商部位與本機管理部位不一致：' + '；'.join(differences) + '；' + reason
                     return
         except ReconciliationPending as error:
+            self._reconcile_diagnostic = dict(stage=stage, error_type=type(error).__name__)
             self._reconcile_error = str(error)
             return
         except Exception as error:
@@ -1370,6 +1393,22 @@ class TradingService:
         self._curve_cache[cache_key] = (time.monotonic(), result)
         return result
 
+    def _record_exit_block(self, row, reason, cause):
+        latency = getattr(self, 'latency', None)
+        if latency is None:
+            return
+        key = row['id']
+        now = self._monotonic()
+        previous = self._exit_blocks.get(key)
+        marker = (self._generation, reason, cause)
+        if previous and previous[0] == marker and now - previous[1] < 60:
+            return
+        if len(self._exit_blocks) >= 256:
+            self._exit_blocks.pop(next(iter(self._exit_blocks)))
+        self._exit_blocks[key] = (marker, now)
+        latency.record('auto_exit_blocked', generation=self._generation, order_id=key,
+                       phase=reason, reason=cause)
+
     @risk_locked
     def _try_auto_exit(self, row: dict, reason: str) -> None:
         if self.positions.manages_order(row['id']):
@@ -1380,12 +1419,10 @@ class TradingService:
                 (core['contract_code'],core['action']) == (row['contract_code'],row['action']) and core['active']
                 for core in self.positions.cores()):
             if self.positions.wave_quantity(row) and self.auto_exit_enabled():
-                try:
-                    self.positions.close(row['id'], confirmed=True, reason=reason)
-                except (ValueError, KeyError):
-                    pass
+                self.positions.try_auto_close(row, reason)
             return
         if self._position_checks_enabled() and not self._broker_ready:
+            self._record_exit_block(row, reason, 'broker_not_ready')
             return  # unknown broker state must not produce a second closing order
         with db.session(self.db_path) as conn:
             conn.execute(
@@ -1400,11 +1437,15 @@ class TradingService:
             return
         if self._position_checks_enabled():
             self._sync_managed_orders(force=True)
+            if not self._broker_ready:
+                self._record_exit_block(row, reason, 'broker_not_ready')
+                return
             row = self._active_order(row['id'])
-            if not self._broker_ready or not row or not row['active'] or row.get('broker_octype') == 'Cover':
+            if not row or not row['active'] or row.get('broker_octype') == 'Cover':
                 return
             reserved = getattr(self, '_external_close_reserved', None)
             if callable(reserved) and reserved(row):
+                self._record_exit_block(row, reason, 'app_cover_pending')
                 return
         if row.get("entry_status") not in {"Filled", "Cancelled", "Failed", "Rejected"}:
             # A partially filled entry can still add contracts after the exit
@@ -1552,7 +1593,13 @@ class TradingService:
         if before_protection is not None:
             before_protection()
         self._initialize_pending_atr()
-        self.positions.protect()
+        self._protect_orders(active_rows)
+
+    def _protect_orders(self, active_rows, *, ticks_only=False):
+        if ticks_only:
+            self.positions.protect(ticks_only=True)
+        else:
+            self.positions.protect()
         for row in active_rows:
             # A fill/status sync above may have changed the managed row (including
             # confirming a remainder cancellation), so make exit decisions from
@@ -1576,17 +1623,21 @@ class TradingService:
                 continue
             if self._monitor_risk_quote(row) is None:
                 continue
-            with db.session(self.db_path) as conn:
-                conn.execute(
-                    "UPDATE managed_orders SET last_quote = ?, last_quote_at = ?, updated_at = ? WHERE id = ?",
-                    (quote["price"], quote["at"].isoformat(sep=" "), self._now().isoformat(sep=" "), row["id"]),
-                )
-                conn.commit()
+            if ticks_only:
+                if self._defer_fast_exit(row):
+                    continue
+            else:
+                with db.session(self.db_path) as conn:
+                    conn.execute(
+                        "UPDATE managed_orders SET last_quote = ?, last_quote_at = ?, updated_at = ? WHERE id = ?",
+                        (quote["price"], quote["at"].isoformat(sep=" "), self._now().isoformat(sep=" "), row["id"]),
+                    )
+                    conn.commit()
             row = self._apply_breakeven(row, quote["price"])
             signal = self._exit_signal(row, quote["price"])
             if signal and signal != "curve_unavailable":
                 self._try_auto_exit(row, signal)
-            elif signal == "curve_unavailable":
+            elif signal == "curve_unavailable" and not ticks_only:
                 with db.session(self.db_path) as conn:
                     conn.execute(
                         "UPDATE managed_orders SET error = ?, updated_at = ? WHERE id = ?",
@@ -1676,33 +1727,39 @@ class TradingService:
             **({"orders": self.orders(current_only=True)} if include_orders else {}),
         }
 
+    def _contract_roots(self) -> tuple[str, ...]:
+        return (self.code[:3],)
+
     def contracts(self, *, subscribe_first=True) -> list[dict]:
         api = self.ensure_connected()
-        root_name = self.code[:3]
-        root = getattr(api.Contracts.Futures, root_name, None)
-        if root is None:
-            raise RuntimeError(f"找不到期貨商品類別 {root_name}")
         contracts = []
-        for contract in root:
-            month = str(_value(contract, "delivery_month", ""))
-            code = str(_value(contract, "symbol", _value(contract, "code", "")))
-            delivery_date = str(_value(contract, "delivery_date", ""))
-            if len(month) != 6 or not code or code.endswith(("R1", "R2")):
-                continue
-            if delivery_date:
-                try:
-                    if pd.Timestamp(delivery_date) < pd.Timestamp(self._now()).normalize():
-                        continue
-                except (TypeError, ValueError):
+        roots = self._contract_roots()
+        for root_name in roots:
+            root = getattr(api.Contracts.Futures, root_name, None)
+            if root is None:
+                raise RuntimeError(f"找不到期貨商品類別 {root_name}")
+            for contract in root:
+                month = str(_value(contract, "delivery_month", ""))
+                code = str(_value(contract, "symbol", _value(contract, "code", "")))
+                delivery_date = str(_value(contract, "delivery_date", ""))
+                if len(month) != 6 or not code or code.endswith(("R1", "R2")):
                     continue
-            contracts.append({
-                "code": code,
-                "delivery_month": month,
-                "name": str(_value(contract, "name", code)),
-                "delivery_date": delivery_date,
-                "tick": float(_value(contract, "tick", 1) or 1),
-            })
-        contracts = sorted(contracts, key=lambda item: item["delivery_month"])
+                if delivery_date:
+                    try:
+                        if pd.Timestamp(delivery_date) < pd.Timestamp(self._now()).normalize():
+                            continue
+                    except (TypeError, ValueError):
+                        continue
+                contracts.append({
+                    "code": code,
+                    "delivery_month": month,
+                    "name": str(_value(contract, "name", code)),
+                    "delivery_date": delivery_date,
+                    "tick": float(_value(contract, "tick", 1) or 1),
+                })
+        # Keep the signal product first so adding a larger contract never
+        # silently changes the existing default selection.
+        contracts.sort(key=lambda item: (item['code'][:3] != self.code[:3], item['delivery_month'], item['code']))
         if contracts and subscribe_first:
             try:
                 self.subscribe_contract(contracts[0]["code"])
@@ -1710,18 +1767,23 @@ class TradingService:
                 pass
         return contracts
 
+    def entry_contracts(self) -> list[dict]:
+        return self.contracts()
+
     def _find_contract(self, contract_key: str):
-        root = getattr(self._api.Contracts.Futures, self.code[:3], None)
-        if root is None:
-            raise RuntimeError(f"找不到期貨商品類別 {self.code[:3]}")
-        for contract in root:
-            if contract_key in {
-                str(_value(contract, "code", "")),
-                str(_value(contract, "symbol", "")),
-                str(_value(contract, "target_code", "")),
-                str(_value(contract, "full_code", "")),
-            }:
-                return contract
+        # Prefer the matching prefix, retaining legacy full_code aliases that
+        # need not start with the product root. Search configured roots only.
+        for root_name in sorted(self._contract_roots(), key=lambda name: name != contract_key[:3]):
+            root = getattr(self._api.Contracts.Futures, root_name, None)
+            if root is None:
+                raise RuntimeError(f"找不到期貨商品類別 {root_name}")
+            candidates = list(root)
+            # A continuous alias can point at the requested month. Prefer the
+            # exact month object so its code and metadata stay authoritative.
+            for fields in (('code', 'symbol', 'full_code'), ('target_code',)):
+                for contract in candidates:
+                    if contract_key in {str(_value(contract, key, '')) for key in fields}:
+                        return contract
         raise ValueError(f"找不到合約 {contract_key}")
 
     def subscribe_contract(self, contract_key: str) -> dict:
@@ -1840,9 +1902,9 @@ class TradingService:
         action, quantity = order_request.action, order_request.quantity
         price_type, order_type = order_request.price_type, order_request.order_type
         price, contract_code = order_request.price, order_request.contract_code
-        contracts = {item["code"]: item for item in self.contracts()}
+        contracts = {item["code"]: item for item in self.entry_contracts()}
         if contract_code not in contracts:
-            raise ValueError("請選擇有效的微型臺指期貨月份合約")
+            raise ValueError("請選擇已配置且未到期的期貨月份合約")
         atr = 0. if role == 'core' else self._entry_atr()
         curve_id = request.get("curve_id")
         if curve_id is not None:
@@ -2263,6 +2325,11 @@ class TradingService:
         self._sync_managed_orders(force=True)
         return self.positions.convert(position_id, **payload)
 
+    @risk_locked
+    def set_position_swing(self, position_id, **payload):
+        self._sync_managed_orders(force=True)
+        return self.positions.convert_to_swing(position_id, **payload)
+
     def _public_order(self, row: dict) -> dict:
         row = self.positions.describe(row)
         item = {key: row.get(key) for key in (
@@ -2287,6 +2354,10 @@ class TradingService:
         item['take_profit_mode'] = row.get('take_profit_mode', 'standard')
         item['box_exit_default_percent'] = box_defaults(self)['retest_percent']
         item['box_exit_price'] = box_boundary(row) if row.get('take_profit_mode') == 'box' else None
+        item['swing_conversion_preview'] = (self.positions.swing_preview(row)
+            if row.get('_core_position') and row.get('avg_fill_price') else None)
+        item['pending_swing_atr'] = bool(row.get('_strategy_position') and not row.get('_core_position')
+            and not row.get('atr') and not row.get('levels_customized'))
         item.update(self._order_breakeven_settings(row))
         item.update(stop_atr_multiplier=row.get('stop_atr_multiplier', 0.5),
                     target_atr_multiplier=row.get('target_atr_multiplier', 2.0))

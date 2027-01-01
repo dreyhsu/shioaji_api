@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS latency_entry_links (
  entry_id INTEGER PRIMARY KEY, trace_id TEXT NOT NULL, command_id TEXT);
 '''
 _scope = ContextVar('latency_scope', default={})
-_details = {'signal_minute', 'minute_start', 'closed_at', 'published_at', 'adopted_at', 'ready_at',
+_details = {'signal_minute', 'minute_start', 'closed_at', 'published_at', 'adopted_at', 'ready_at', 'hit_at',
             'source', 'source_instance', 'source_generation', 'source_revision', 'phase', 'quantity',
             'cumulative_quantity', 'state', 'reason', 'error_type', 'snapshot_id', 'callback_id',
             'seqno', 'ordno', 'reported_trade_id', 'alert_id', 'client_elapsed_ms', 'client_observed_at', 'broker_filled_at'}

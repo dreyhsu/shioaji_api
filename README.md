@@ -363,6 +363,7 @@ Dashboard 的進場成交通知也遵守 `telegram_enabled`，詳見上方交易
 | `trendline_break_below_up` | 收盤跌破**上升**的線（**每條線只通知一次**） | `buffer_points` |
 | `trendline_break_above_down` | 收盤突破**下降**的線（**每條線只通知一次**） | `buffer_points` |
 | `session_open_supertrend` | 1h ST 空頭下向上跳空後，1m 收盤跌破開盤價；多頭下向下跳空後漲破開盤價。日／夜盤各自最多一筆提醒，ST 翻向取消 | `enabled`；沿用總開關，不使用全域冷卻時間 |
+| `early_reversal` | 日盤 08:45–10:00，3 分鐘內急動 ≥ 0.8% 後，1m 收盤越過 50% 回撤：急跌偏多、急漲偏空；僅訊號商品，只通知不下單 | `move_percent`、`window_minutes`；同一訊號只通知一次，不使用冷卻時間 |
 
 * 每條規則都有 `enabled`；趨勢線規則另有 `kinds` 縮排清單，每行填 `curve` 或 `line`；只要曲線時保留 `curve` 一行。
 * 冷卻時間 `cooldown_minutes`（預設 10）以「規則 × 箱體／線」計算，以觸發的那根 1 分 K 時間為準，

@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Sequence
@@ -232,7 +233,7 @@ CREATE TABLE IF NOT EXISTS external_position_adoptions (
 
 CREATE TABLE IF NOT EXISTS broker_external_orders (
   identity_key TEXT PRIMARY KEY, code TEXT NOT NULL, simulation INTEGER NOT NULL,
-  broker_trade_id TEXT NOT NULL UNIQUE, order_id TEXT, document TEXT NOT NULL,
+  broker_trade_id TEXT NOT NULL, order_id TEXT, document TEXT NOT NULL,
   adopted_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
@@ -421,15 +422,44 @@ def _migrate_trendline_timeframes(conn):
             conn.execute("UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='trendlines'", (sequence[0],))
 
 
+def _migrate_broker_short_ids(conn):
+    """Retain every full identity while allowing SDK IDs to recur across days."""
+    legacy = r'\bbroker_trade_id\s+TEXT\s+NOT\s+NULL\s+UNIQUE\b'
+    query = "SELECT sql FROM sqlite_master WHERE type='table' AND name='broker_external_orders'"
+    if not re.search(legacy, conn.execute(query).fetchone()[0], re.I):
+        return
+    with conn:
+        conn.execute('BEGIN IMMEDIATE')
+        sql = conn.execute(query).fetchone()[0]
+        if not re.search(legacy, sql, re.I):
+            return  # another service completed the migration while we waited
+        objects = conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name='broker_external_orders' "
+                               "AND type IN ('index','trigger') AND sql IS NOT NULL").fetchall()
+        widened = re.sub(legacy, 'broker_trade_id TEXT NOT NULL', sql, flags=re.I)
+        widened, count = re.subn(
+            r'^(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)(?:"broker_external_orders"|broker_external_orders)(?=\s*\()',
+            r'\1broker_external_orders_id_migration', widened, count=1, flags=re.I)
+        if count != 1:
+            raise ValueError('unrecognized broker external orders schema')
+        conn.execute(widened)
+        conn.execute('INSERT INTO broker_external_orders_id_migration SELECT * FROM broker_external_orders')
+        conn.execute('DROP TABLE broker_external_orders')
+        conn.execute('ALTER TABLE broker_external_orders_id_migration RENAME TO broker_external_orders')
+        for row in objects:
+            conn.execute(row['sql'])
+
+
 def init_schema(conn: sqlite3.Connection) -> None:
     from custom_boxes import SCHEMA as CUSTOM_BOX_SCHEMA
     conn.executescript(CUSTOM_BOX_SCHEMA)
     from position_manager import SCHEMA as POSITION_SCHEMA
     from pnl_calendar import SCHEMA as PNL_SCHEMA
+    from broker_pnl import SCHEMA as BROKER_PNL_SCHEMA
     from latency_trace import SCHEMA as LATENCY_SCHEMA
     conn.executescript(SCHEMA)
     conn.executescript(POSITION_SCHEMA)
     conn.executescript(PNL_SCHEMA)
+    conn.executescript(BROKER_PNL_SCHEMA)
     conn.executescript(LATENCY_SCHEMA)
     from order_reconciliation import SCHEMA as RECONCILIATION_SCHEMA
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trade_reconciliation_schema'").fetchone():
@@ -447,7 +477,9 @@ def init_schema(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
     conn.commit()
     _migrate_trendline_timeframes(conn)
+    _migrate_broker_short_ids(conn)
     conn.executescript('''
+        CREATE INDEX IF NOT EXISTS idx_external_broker_trade ON broker_external_orders(code,simulation,broker_trade_id);
         CREATE INDEX IF NOT EXISTS idx_managed_entry_trade ON managed_orders(code,entry_trade_id);
         CREATE INDEX IF NOT EXISTS idx_managed_exit_trade ON managed_orders(code,exit_trade_id);
         CREATE INDEX IF NOT EXISTS idx_broker_seqno ON broker_order_identities(seqno);
@@ -455,9 +487,58 @@ def init_schema(conn: sqlite3.Connection) -> None:
     ''')
 
 
+_worker = threading.local()
+
+
+@contextmanager
+def worker_sessions(path):
+    """Reuse SQLite handles only on the owner thread after schema initialization.
+
+    Borrowed readers never see an uncommitted write. Each scope ends its own
+    transaction. Nested borrows of a busy handle use an independent connection.
+    """
+    previous = getattr(_worker, 'pool', None)
+    if previous is not None and previous[0] == Path(path):
+        yield
+        return
+    handles = {}
+    _worker.pool = (Path(path), handles, set())
+    try:
+        yield
+    finally:
+        _worker.pool = previous
+        for conn in handles.values():
+            conn.close()
+
+
+@contextmanager
+def _borrow(pool, kind):
+    path, handles, busy = pool
+    if kind not in handles:
+        if kind == 'reader':
+            conn = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=2.0)
+            conn.row_factory = sqlite3.Row
+        else:
+            conn = connect(path)
+        handles[kind] = conn
+    conn = handles[kind]
+    busy.add(kind)
+    try:
+        yield conn
+    finally:
+        busy.remove(kind)
+        if conn.in_transaction:
+            conn.rollback()
+
+
 @contextmanager
 def read_session(path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
     """Read an existing WAL database without schema setup or write pragmas."""
+    pool = getattr(_worker, 'pool', None)
+    if pool and pool[0] == Path(path) and 'reader' not in pool[2]:
+        with _borrow(pool, 'reader') as conn:
+            yield conn
+        return
     conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=2.0)
     conn.row_factory = sqlite3.Row
     try:
@@ -467,10 +548,32 @@ def read_session(path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connect
 
 
 @contextmanager
-def session(path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
+def transaction(path):
+    """Short write on an initialized database, committed on successful return."""
+    pool = getattr(_worker, 'pool', None)
+    if pool and pool[0] == Path(path) and 'writer' not in pool[2]:
+        with _borrow(pool, 'writer') as conn, conn:
+            yield conn
+        return
     conn = connect(path)
     try:
-        init_schema(conn)
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def session(path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
+    pool = getattr(_worker, 'pool', None)
+    if pool and pool[0] == Path(path) and 'writer' not in pool[2]:
+        with _borrow(pool, 'writer') as conn:
+            yield conn
+        return
+    conn = connect(path)
+    try:
+        if not pool or pool[0] != Path(path):
+            init_schema(conn)
         yield conn
     finally:
         conn.close()

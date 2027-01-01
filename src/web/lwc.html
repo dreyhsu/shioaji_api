@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TMF S/R 監控</title>
-  <link rel="stylesheet" href="/static/style.css?v=box-exit-1">
+  <link rel="stylesheet" href="/static/style.css?v=core-watch-1">
+  <link rel="stylesheet" href="/static/trend_speed_chart.css?v=2">
   <script src="/static/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -154,13 +155,21 @@
     </article>
   </section>
 
-  <section class="chart-wrap">
+  <div class="dashboard-chart-tabs trade-tabs" role="tablist" aria-label="圖表">
+    <button id="trading-chart-tab" type="button" role="tab" aria-selected="true" aria-controls="trading-chart-panel">交易圖表</button>
+    <button id="trend-speed-tab" type="button" role="tab" aria-selected="false" aria-controls="trend-speed-panel" tabindex="-1">Trend Speed</button>
+  </div>
+  <section id="trading-chart-panel" class="chart-wrap" role="tabpanel" aria-labelledby="trading-chart-tab">
     <div class="chart-head">
       <div id="legend-series" class="legend"></div>
       <div class="chart-tools">
         <label class="indicator-switch">
           <input id="sr-boxes-toggle" type="checkbox" role="switch">
           <span>15m 支撐／壓力箱</span>
+        </label>
+        <label class="indicator-switch">
+          <input id="hourly-sr-boxes-toggle" type="checkbox" role="switch">
+          <span>1h 支撐／壓力箱</span>
         </label>
         <label id="supertrend-ai-control" class="indicator-switch" hidden>
           <input id="supertrend-ai-toggle" type="checkbox" role="switch" checked>
@@ -222,14 +231,59 @@
         <label>名稱 <input id="custom-box-label" maxlength="40" value="通知箱體"></label>
         <label>箱頂 <input id="custom-box-top" type="number" min="0" step="any" required></label>
         <label>箱底 <input id="custom-box-bottom" type="number" min="0" step="any" required></label>
+        <label>底單追蹤 <select id="custom-box-core-direction">
+          <option value="off">停用</option><option value="short">空方（追蹤箱頂高點）</option><option value="long">多方（追蹤箱底低點）</option>
+        </select></label>
+        <label>提醒距離（點） <input id="custom-box-core-distance" type="number" min="0" step="any" value="30" required></label>
         <label><input id="custom-box-enabled" type="checkbox" checked>啟用 Telegram 通知</label>
+        <div id="custom-box-core-preview" class="custom-box-core-preview" role="status" aria-live="polite"></div>
         <button id="custom-box-save" type="submit">儲存並啟用通知</button>
         <button id="custom-box-cancel" type="button">取消編輯</button>
       </form>
-      <div id="custom-box-status" role="status" aria-live="polite">通知箱體跨週期共用；以已收定 5 分 K 觀察箱頂外急返偏空、箱底外急返偏多。參數由 alerts.ini 設定。</div>
+      <div id="custom-box-status" role="status" aria-live="polite">通知箱體跨週期共用；接近提醒使用有效即時價，急返使用已收定 5 分 K。底單追蹤須逐箱儲存啟用，原雙邊通知保留。</div>
     </section>
     <div id="draw-hint" class="draw-hint" hidden></div>
     <div id="chart"><div id="curve-tooltip" class="curve-tooltip" role="tooltip" hidden></div><svg id="curve-draft-handles" aria-hidden="true"></svg></div>
+  </section>
+  <section id="trend-speed-panel" role="tabpanel" aria-labelledby="trend-speed-tab" hidden>
+    <header class="trend-speed-header">
+      <div>
+        <h2 id="trend-speed-title">15 分鐘圖</h2>
+        <p><b id="trend-speed-code"></b> · 日盤＋夜盤 · 台北時間</p>
+      </div>
+      <div class="trend-speed-controls">
+        <div id="trend-speed-frames" role="group" aria-label="K 棒週期">
+          <button type="button" data-trend-timeframe="15m" data-visible-bars="{{trend_visible_bars_15m}}" aria-pressed="true">15 分</button>
+          <button type="button" data-trend-timeframe="1h" data-visible-bars="{{trend_visible_bars_1h}}" aria-pressed="false">1 小時</button>
+          <button type="button" data-trend-timeframe="4h" data-visible-bars="{{trend_visible_bars_4h}}" aria-pressed="false">4 小時</button>
+          <button type="button" data-trend-timeframe="1d" data-visible-bars="{{trend_visible_bars_1d}}" aria-pressed="false">日線</button>
+        </div>
+        <label><input id="trend-speed-tint" type="checkbox" checked> 動能 K 棒</label>
+        <label><input id="trend-speed-night" type="checkbox" checked> 夜盤底色</label>
+        <button id="trend-speed-recent" type="button">最近 30 天</button>
+      </div>
+    </header>
+    <figure class="trend-speed-card" aria-label="價格圖與動能直方圖">
+      <div class="trend-speed-readout">
+        <span id="trend-speed-time">—</span>
+        <dl>
+          <div><dt>開</dt><dd id="trend-speed-open">—</dd></div>
+          <div><dt>高</dt><dd id="trend-speed-high">—</dd></div>
+          <div><dt>低</dt><dd id="trend-speed-low">—</dd></div>
+          <div><dt>收</dt><dd id="trend-speed-close">—</dd></div>
+          <div><dt>量</dt><dd id="trend-speed-volume">—</dd></div>
+          <div><dt>動態趨勢</dt><dd id="trend-speed-trend">—</dd></div>
+        </dl>
+      </div>
+      <div class="trend-speed-plot">
+        <div id="trend-speed-chart"></div>
+        <div id="trend-speed-legend" hidden>
+          <strong>Trend Speed Analyzer</strong><span>50 / 5 / 100 / 100</span><output id="trend-speed-value">—</output>
+        </div>
+      </div>
+      <figcaption role="status" id="trend-speed-status">載入中</figcaption>
+    </figure>
+    <small>Trend Speed Analyzer © Zeiierman · Pine Script 改編 · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> · <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a></small>
   </section>
 
   <footer>
@@ -237,16 +291,17 @@
   </footer>
 
   <script src="/static/status.js?v=without-history-tables-1"></script>
-  <script src="/static/boxes_primitive.js?v=sr-toggle-1"></script>
+  <script src="/static/boxes_primitive.js?v=hourly-sr-1"></script>
   <script src="/static/core_fibonacci.js?v=box-exit-1"></script>
-  <script src="/static/box_exit_chart.js?v=box-exit-1"></script>
-  <script src="/static/custom_box_chart.js?v=custom-box-1"></script>
+  <script src="/static/box_exit_chart.js?v=trend-speed-1"></script>
+  <script src="/static/custom_box_chart.js?v=trend-speed-1"></script>
   <script src="/static/pnl_primitive.js?v=core-fib-1"></script>
   <script src="/static/curve_hover.js?v=1"></script>
   <script src="/static/supertrend_primitive.js?v=ai-toggle-1"></script>
-  <script src="/static/lwc_app.js?v=custom-box-1"></script>
+  <script src="/static/trend_speed_chart.js?v=3"></script>
+  <script src="/static/lwc_app.js?v=trend-speed-1"></script>
   <script src="/static/latency.js?v=1"></script>
-  <script src="/static/trading.js?v=core-risk-booleans-20261207-2"></script>
-  <script src="/static/mock_replay.js?v=curve-tabs-2"></script>
+  <script src="/static/trading.js?v=trend-speed-1"></script>
+  <script src="/static/mock_replay.js?v=trend-speed-1"></script>
 </body>
 </html>

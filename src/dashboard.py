@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import sqlite3
 import sys
 import time
 from collections import OrderedDict
@@ -35,7 +36,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from typing import Literal
 
 from pydantic import BaseModel, Field, StrictBool
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -54,11 +55,13 @@ import trading
 from service_control import ServiceControl, run_server
 from runtime_config import RuntimeConfig, DEFAULT_RUNTIME
 from dashboard_config import DashboardConfig
+from dashboard_trend_speed import TIMEFRAMES as TREND_SPEED_TIMEFRAMES, load_chart as load_trend_speed_chart
 from trade_client import TradeClient, command_id
 from latency_trace import LatencyRecorder, identity, order_link, trace_scope
 from starlette.concurrency import run_in_threadpool
 from trading_models import (OrderIn, TradeLevelsIn, TradeCurveIn, TradeCurveSelectionIn,
-                            TradeRiskSettingsIn, ContractSubscriptionIn, CurveEntryIn, ExternalPositionIn, PositionActionIn, CorePositionActionIn)
+                            TradeRiskSettingsIn, ContractSubscriptionIn, CurveEntryIn, ExternalPositionIn, PositionActionIn, CorePositionActionIn,
+                            SwingPositionActionIn)
 from mock_routes import router as mock_router
 from order_routes import create_router as create_order_router, mock_command
 
@@ -86,6 +89,8 @@ _AI_CACHE = OrderedDict()
 _AI_CACHE_LOCK = Lock()
 
 CONFIG = {"code": "TMFR1", "db_path": db.DEFAULT_DB_PATH, "days": 30}
+_TREND_SPEED_CALENDAR = mh.CalendarCache()
+_TREND_SPEED_CALENDAR_LOCK = Lock()
 _TRADING_SERVICE: trading.TradingService | TradeClient | None = None
 
 
@@ -330,7 +335,7 @@ def _bars_payload(data) -> list[dict]:
     ]
 
 
-def _boxes_payload(data) -> list[dict]:
+def _boxes_payload(data, *, hourly=False) -> list[dict]:
     """Boxes clipped to the visible window, with an explicit ``open`` flag.
 
     ``open`` says "this box's right edge is still advancing", which the browser
@@ -339,10 +344,25 @@ def _boxes_payload(data) -> list[dict]:
     ``right_time == last_bar_time`` would break for one poll every time an hourly
     bar closes between the two requests.
     """
-    boxes, visible = data["boxes"], data["visible"]
+    visible = data["visible"]
+    if visible.empty:
+        return []
+    if hourly:
+        bars = data["hourly"]
+        cutoff = min(_dashboard_now(), pd.Timestamp(data["last_minute"]["minute_start"])
+                     + pd.Timedelta(minutes=1))
+        closed = bars["timestamp"] + pd.Timedelta(hours=1) <= cutoff
+        boxes = snr.collect_snr_boxes(bars, creation_limit=int(closed.sum()) - 1)
+        # A superseded box can end at the newest candle's start. Only the
+        # boxes still advancing past that candle should extend across the pane.
+        open_ids = set(boxes.loc[boxes["right_time"] > bars["timestamp"].iloc[-1], "box_id"])
+        overrides = {}
+    else:
+        boxes = data["boxes"]
+        overrides = data.get("box_overrides") or {}
     if boxes.empty:
         return []
-    if "chart_bars" not in data:
+    if not hourly and "chart_bars" not in data:
         # A 15m pivot can fall inside the latest 1h candle. Project its edges
         # onto the containing candle, so clipping/nearest-index lookup neither
         # hides it nor shifts it forward to the next hour.
@@ -352,7 +372,6 @@ def _boxes_payload(data) -> list[dict]:
     start = visible["timestamp"].iloc[0]
     end = visible["timestamp"].iloc[-1]
     clipped = snr.clip_boxes(boxes, start, end)
-    overrides = data.get("box_overrides") or {}
     rows = []
     for box in clipped.itertuples(index=False):
         rows.append(
@@ -364,7 +383,7 @@ def _boxes_payload(data) -> list[dict]:
                 "bottom": float(box.bottom),
                 "left_time": _epoch(box.left_time),
                 "right_time": _epoch(box.right_time),
-                "open": bool(pd.Timestamp(box.right_time) >= end),
+                "open": box.box_id in open_ids if hourly else bool(pd.Timestamp(box.right_time) >= end),
                 "holds": int(box.holds),
                 "breakouts": int(box.breakouts),
                 "delta_volume": float(box.delta_volume),
@@ -670,7 +689,45 @@ def api_dashboard_config():
 def index() -> HTMLResponse:
     page = (WEB_DIR / "lwc.html").read_text(encoding='utf-8')
     page = page.replace('{{default_entry_quantity}}', str(dashboard_settings().default_entry_quantity))
+    for timeframe in TREND_SPEED_TIMEFRAMES:
+        page = page.replace('{{trend_visible_bars_' + timeframe + '}}',
+                            str(dashboard_settings().window(timeframe).visible_bars))
     return HTMLResponse(page)
+
+
+@app.get("/api/chart/{timeframe}-trend-speed")
+@_mock_locked
+def api_trend_speed_chart(
+    request: Request, response: Response, timeframe: Literal["15m", "1h", "4h", "1d"],
+    before: int | None = Query(default=None, ge=0),
+    since: int | None = Query(default=None, ge=0),
+):
+    if since is not None and before is not None:
+        raise HTTPException(422, "before and since cannot be combined")
+    mode = 'mock' if _mock_runtime() is not None else CONFIG.get('mode', 'simulation')
+    code = CONFIG["code"]
+    calendar = version = None
+    if mode != 'mock':
+        calendar_path = mh.load_settings(CONFIG.get('health_config', mh.DEFAULT_CONFIG)).calendar_path
+        with _TREND_SPEED_CALENDAR_LOCK:
+            calendar = _TREND_SPEED_CALENDAR.load(calendar_path)
+            version = [str(value) for value in _TREND_SPEED_CALENDAR.key or ()]
+        if calendar.error:
+            raise HTTPException(503, "Trend Speed session calendar unavailable")
+        calendar = calendar.for_code(code)
+    candidates = [value.strip().removeprefix('W/') for value in request.headers.get('If-None-Match', '').split(',')]
+    try:
+        etag, payload = load_trend_speed_chart(
+            CONFIG["db_path"], code, mode, _dashboard_now(), calendar, version, timeframe,
+            before=before, since=since, etags=candidates,
+        )
+    except (OSError, sqlite3.Error) as error:
+        raise HTTPException(503, "Trend Speed chart cache unavailable") from error
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if payload is None:
+        return Response(status_code=304, headers=headers)
+    response.headers.update(headers)
+    return payload
 
 
 @app.get("/api/chart")
@@ -679,6 +736,7 @@ def api_chart(
     code: str | None = None, days: int = Query(default=0, ge=0, le=365),
     timeframe: Timeframe | None = None,
     limit: int = Query(default=0, ge=0, le=10000),
+    include_hourly_boxes: bool = False,
 ) -> dict:
     """Bars, boxes and indicator curves from a single read, so they agree.
 
@@ -695,7 +753,7 @@ def api_chart(
         if runtime is not None and code == runtime.code and runtime.cursor == 0:
             return {"code": code, "timeframe": timeframe,
                     "generated_at": _dashboard_now().isoformat(sep=" "),
-                    "bars": [], "gaps": [], "boxes": [], "series": [], "trendlines": [],
+                    "bars": [], "gaps": [], "boxes": [], "hourly_boxes": [], "series": [], "trendlines": [],
                     "has_more": False, "limit": limit,
                     "supertrend": {"timeframe": "1h", "atr_length": 10, "multiplier": 3.0,
                                    "confirmed_only": True, "data": []},
@@ -722,6 +780,7 @@ def api_chart(
         "generated_at": _dashboard_now().isoformat(sep=" "),
         "bars": _bars_payload(data),
         "boxes": _boxes_payload(data),
+        "hourly_boxes": _boxes_payload(data, hourly=True) if include_hourly_boxes else [],
         "gaps": _gaps_payload(data),
         "series": _series_payload(data),
         "supertrend": _supertrend_payload(data, timeframe),
@@ -991,6 +1050,12 @@ def api_close_position(position_id: str, body: PositionActionIn):
 @_mock_locked
 def api_set_position_core(position_id: str, body: CorePositionActionIn):
     return _position_action(position_id, body, 'set_position_role')
+
+
+@app.put('/api/trading/positions/{position_id}/swing')
+@_mock_locked
+def api_set_position_swing(position_id: str, body: SwingPositionActionIn):
+    return _position_action(position_id, body, 'set_position_swing')
 
 
 @app.put("/api/trading/orders/{order_id}/levels")

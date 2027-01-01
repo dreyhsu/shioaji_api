@@ -131,6 +131,9 @@ class TradeClient:
     def set_position_role(self, row_id, **payload):
         return self._command('set_position_role', payload, row_id)
 
+    def set_position_swing(self, row_id, **payload):
+        return self._command('set_position_swing', payload, row_id)
+
     def update_levels(self, row_id, stop, target):
         return self._command('update_levels', {'stop_price': stop, 'target_price': target}, row_id)
 

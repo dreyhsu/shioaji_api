@@ -1,0 +1,179 @@
+{
+  "actual": [
+    {
+      "code": "TMFL6",
+      "action": "Sell",
+      "quantity": 4
+    }
+  ],
+  "pending_old_orders": [
+    {
+      "id": "e84ff50a-fce9-471e-bf7c-c6cc5aba4b58",
+      "code": "TMFL6",
+      "action": "Buy",
+      "quantity": 2
+    },
+    {
+      "id": "29b81167-7c48-4601-b32d-511d4fd7edf2",
+      "code": "MXFL6",
+      "action": "Buy",
+      "quantity": 1
+    },
+    {
+      "id": "62755b92-e4f9-4a5b-a6f2-d5c3a171f6a2",
+      "code": "MXFL6",
+      "action": "Buy",
+      "quantity": 1
+    },
+    {
+      "id": "1cb95e61-d0b2-4868-847b-f4e81be58aca",
+      "code": "MXFL6",
+      "action": "Sell",
+      "quantity": 1
+    },
+    {
+      "id": "feafc6be-f313-4d69-869c-bee168d80a2c",
+      "code": "MXFL6",
+      "action": "Buy",
+      "quantity": 1
+    },
+    {
+      "id": "dca447a5-1ac3-4569-ac20-359e58b6399c",
+      "code": "MXFL6",
+      "action": "Sell",
+      "quantity": 1
+    }
+  ],
+  "with_pending_history": "外部平倉明細尚無法完整核對全部部位，等待券商資料",
+  "exception_evidence": [
+    {
+      "error_type": "ReconciliationPending",
+      "error": "外部平倉明細尚無法完整核對全部部位，等待券商資料",
+      "planned_totals": [
+        {
+          "code": "TMFL6",
+          "action": "Buy",
+          "quantity": 2
+        },
+        {
+          "code": "TMFL6",
+          "action": "Sell",
+          "quantity": 4
+        }
+      ],
+      "repairs": [
+        {
+          "id": "29b81167-7c48-4601-b32d-511d4fd7edf2",
+          "code": "MXFL6",
+          "quantity": 1
+        },
+        {
+          "id": "62755b92-e4f9-4a5b-a6f2-d5c3a171f6a2",
+          "code": "MXFL6",
+          "quantity": 1
+        },
+        {
+          "id": "1cb95e61-d0b2-4868-847b-f4e81be58aca",
+          "code": "MXFL6",
+          "quantity": 1
+        },
+        {
+          "id": "feafc6be-f313-4d69-869c-bee168d80a2c",
+          "code": "MXFL6",
+          "quantity": 1
+        },
+        {
+          "id": "dca447a5-1ac3-4569-ac20-359e58b6399c",
+          "code": "MXFL6",
+          "quantity": 1
+        }
+      ]
+    }
+  ],
+  "last_received_ticks_by_local_time": {
+    "10:31:05.347218": {
+      "received_at": "2026-12-14 10:31:05.309256",
+      "quote_at": "2026-12-14 10:31:05.916000",
+      "price": 37284.0
+    },
+    "10:31:05.931859": {
+      "received_at": "2026-12-14 10:31:05.899684",
+      "quote_at": "2026-12-14 10:31:06.542000",
+      "price": 37288.0
+    },
+    "10:31:06.673311": {
+      "received_at": "2026-12-14 10:31:06.514838",
+      "quote_at": "2026-12-14 10:31:07.173000",
+      "price": 37290.0
+    },
+    "10:32:06.608411": {
+      "received_at": "2026-12-14 10:32:06.515085",
+      "quote_at": "2026-12-14 10:32:07.117000",
+      "price": 37347.0
+    },
+    "10:32:08.081315": {
+      "received_at": "2026-12-14 10:32:08.016602",
+      "quote_at": "2026-12-14 10:32:08.589000",
+      "price": 37346.0
+    }
+  },
+  "first_return_to_entry_price": {
+    "received_at": "2026-12-14 10:31:13.028478",
+    "quote_at": "2026-12-14 10:31:13.572000",
+    "price": 37300.0
+  },
+  "current_positions_only": {
+    "passed": true,
+    "repairs": 0
+  },
+  "hypothetical_flat_backfill": {
+    "enriched": 5,
+    "deferred": [
+      "e84ff50a-fce9-471e-bf7c-c6cc5aba4b58"
+    ],
+    "position_changes": 0
+  },
+  "exclude_single_incomplete_historical_order": {
+    "passed": true,
+    "repairs": 5
+  },
+  "without_reconstructed_lots": "外部平倉明細尚無法完整核對全部部位，等待券商資料",
+  "history_detail_coverage": [
+    {
+      "id": "e84ff50a-fce9-471e-bf7c-c6cc5aba4b58",
+      "code": "TMFL6",
+      "entry_quantity": 2,
+      "matched_exit_quantity": 1
+    },
+    {
+      "id": "29b81167-7c48-4601-b32d-511d4fd7edf2",
+      "code": "MXFL6",
+      "entry_quantity": 1,
+      "matched_exit_quantity": 1
+    },
+    {
+      "id": "62755b92-e4f9-4a5b-a6f2-d5c3a171f6a2",
+      "code": "MXFL6",
+      "entry_quantity": 1,
+      "matched_exit_quantity": 1
+    },
+    {
+      "id": "1cb95e61-d0b2-4868-847b-f4e81be58aca",
+      "code": "MXFL6",
+      "entry_quantity": 1,
+      "matched_exit_quantity": 1
+    },
+    {
+      "id": "feafc6be-f313-4d69-869c-bee168d80a2c",
+      "code": "MXFL6",
+      "entry_quantity": 1,
+      "matched_exit_quantity": 1
+    },
+    {
+      "id": "dca447a5-1ac3-4569-ac20-359e58b6399c",
+      "code": "MXFL6",
+      "entry_quantity": 1,
+      "matched_exit_quantity": 1
+    }
+  ]
+}

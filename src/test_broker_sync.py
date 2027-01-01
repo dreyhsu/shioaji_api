@@ -2,6 +2,7 @@
 import json
 from types import SimpleNamespace as NS
 
+import pandas as pd
 import pytest
 
 import db
@@ -30,12 +31,169 @@ def sync(r):
     assert r.service._broker_ready, r.service._reconcile_error
 
 
+def test_reused_cache_id_with_only_a_new_order_date_invalidates_accounting_snapshot():
+    from trade_service import _accounting_trade_versions
+    trade = NS(contract=NS(code='TMFL6'), order=NS(id='same', quantity=1, price=20000),
+               status=NS(status='Submitted', deal_quantity=0, deals=[], order_datetime='2026-10-30 09:00'))
+    before = _accounting_trade_versions({'same': trade})
+    trade.status.order_datetime = '2026-11-02 09:00'
+    assert _accounting_trade_versions({'same': trade}) != before
+
+
+@pytest.mark.parametrize('stamp', ['2026-10-30 08:42:59', '2026-10-30T00:42:59+00:00'])
+def test_preopening_app_order_is_adopted_once_and_keeps_broker_timestamp(rig, stamp):
+    from order_reconciliation import describe_trade
+    r = rig
+    trade = app(r)
+    trade.status.order_datetime = pd.Timestamp(stamp)
+    observation = describe_trade(r.service, trade)
+    assert observation['entry_date'] == '2026-10-30'
+    assert pd.Timestamp(observation['ordered_at']) == pd.Timestamp('2026-10-30 08:42:59+08:00')
+    sync(r)
+    sync(r)
+    row = r.service._active_orders()[0]
+    assert len(r.service.orders()) == len(r.broker.trades) == len(r.apis) == 1
+    assert row['entry_trade_id'] == trade.order.id and row['filled_quantity'] == 0
+    with db.read_session(r.path) as conn:
+        saved = conn.execute('SELECT entry_date FROM broker_order_identities WHERE order_id=?', (row['id'],)).fetchone()
+        assert saved['entry_date'] == '2026-10-30'
+    fill(r, trade, 1)
+    sync(r)
+    assert r.service._active_order(row['id'])['filled_quantity'] == 1
+
+
+@pytest.mark.parametrize('stamp', ['2026-10-30 08:29:59', '2026-10-30 09:02:09'])
+def test_unverified_or_future_app_order_timestamp_keeps_gate_closed(rig, stamp):
+    r = rig
+    trade = app(r)
+    trade.status.order_datetime = pd.Timestamp(stamp)
+    r.service._sync_managed_orders(force=True)
+    assert not r.service._broker_ready and not r.service.orders()
+    assert '交易日尚未確認' in r.service._reconcile_error
+    trade.status.order_datetime = pd.Timestamp('2026-10-30 08:42:59')
+    sync(r)
+    assert len(r.broker.trades) == 1
+
+
 def fill(r, trade, quantity, *, remaining=None, status='PartFilled'):
     trade.status.status = status
     trade.status.deal_quantity = quantity
     r.lots[:] = [NS(code=r.broker.contract.code,direction=trade.order.action,date='20261030',
         quantity=quantity if remaining is None else remaining,entry_quantity=quantity,
         price=20000,currency='TWD',dseq=trade.order.ordno)] if (quantity if remaining is None else remaining) else []
+
+
+def test_app_unfilled_night_rod_closes_after_two_post_session_polls(rig, monkeypatch):
+    import order_reconciliation as rec
+
+    r = rig
+    r.update('2026-10-30 21:56:39')
+    old = app(r, quantity=1)
+    sync(r)
+    saved, = r.service._active_orders()
+    oid = saved['id']
+    r.service.positions.ensure_waves({(saved['contract_code'], saved['action'])})
+    assert r.service.positions.lookup(oid)['active'] == 1
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('expiry may only change the local record')
+
+    monkeypatch.setattr(r.broker, 'cancel_order', forbidden)
+    monkeypatch.setattr(r.broker, 'place_order', forbidden)
+    r.broker.trades.clear()
+    r.update('2026-10-30 22:00:00')
+    sync(r)
+    r.update('2026-10-30 22:01:00')
+    sync(r)
+    assert r.service._active_order(oid)['active']
+
+    r.update('2026-11-02 09:01:00')
+    r.runtime.step()
+    assert r.service._broker_ready, r.service._reconcile_error
+    sync(r)  # Reading the same snapshot twice is insufficient.
+    assert r.service._active_order(oid)['active']
+    r.update('2026-11-02 09:02:00')
+    r.runtime.step()
+    assert r.service._broker_ready, r.service._reconcile_error
+    assert not r.service.orders(current_only=True)
+    assert r.service.positions.lookup(oid)['active'] == 0
+    row, = rec.list_records(r.path, 'TMFR1', 'simulation', tab='positions', closed='1')['items']
+    assert row['local_status'] == 'close_expired' and row['broker_status'] == 'Submitted'
+    event, = rec.list_records(r.path, 'TMFR1', 'simulation', tab='events')['items']
+    assert event['document']['confirmation_source'] == 'rod_session_expiry'
+    assert event['document']['evidence']['session_end'] == '2026-10-31T05:00:00+08:00'
+    assert len(event['document']['evidence']['order_queries']) == 2
+    reply = rec.close_expired(r.service, dict(target_id=oid, confirmed=True), 'manual-after-auto')
+    assert reply['event_id'] == event['id']
+    assert event['document']['wave']['remaining_quantity'] == 0
+
+    # A positively identified late broker fill brings the original wave
+    # back into management with its original protection settings.
+    r.broker.trades.append(old)
+    fill(r, old, 1, status='Filled')
+    r.lots[0].date = '20261102'
+    r.update('2026-11-02 09:03:00')
+    sync(r)
+    live, = r.service.orders(current_only=True)
+    assert live['id'] == oid and live['manageable_quantity'] == 1 and live['auto_exit']
+
+
+def test_app_short_id_reuse_after_automatic_expiry(rig):
+    r = rig
+    old = app(r, quantity=1)
+    sync(r)
+    original, = r.service._active_orders()
+    r.broker.trades.clear()
+    r.update('2026-10-30 15:02:00')
+    sync(r)
+    r.update('2026-10-30 15:03:00')
+    sync(r)
+    assert not r.service._active_orders()
+
+    new = app(r, quantity=1, identity=old.order.id)
+    new.order.ordno += '-new'
+    new.order.seqno += '-new'
+    sync(r)
+    active, = r.service._active_orders()
+    assert active['id'] != original['id'] and active['entry_trade_id'] == new.order.id
+    assert r.service._active_order(original['id'])['entry_status'] == 'Submitted'
+
+
+@pytest.mark.parametrize('case', ['returns', 'filled', 'matching_lot', 'different_lot'])
+def test_app_rod_expiry_distinguishes_fills_and_other_lots(rig, case):
+    import order_reconciliation as rec
+
+    r = rig
+    old = app(r, quantity=1)
+    sync(r)
+    original, = r.service._active_orders()
+    if case == 'filled':
+        fill(r, old, 1)
+        sync(r)
+    r.broker.trades.clear()
+    r.update('2026-10-30 15:02:00')
+    if case == 'different_lot':
+        other = app(r, quantity=1, identity='other-order')
+        sync(r)
+        fill(r, other, 1, status='Filled')
+        r.lots[0].date = '20261102'
+    elif case == 'matching_lot':
+        fill(r, old, 1)
+    r.service._sync_managed_orders(force=True)
+    if case == 'different_lot':
+        kept, = [row for row in r.service._active_orders() if row['id'] != original['id']]
+    if case == 'returns':
+        r.broker.trades.append(old)
+    r.update('2026-10-30 15:03:00')
+    r.service._sync_managed_orders(force=True)
+    events = rec.list_records(r.path, 'TMFR1', 'simulation', tab='events')['items']
+    if case == 'different_lot':
+        assert len(events) == 1
+        assert kept['entry_trade_id'] == other.order.id and kept['auto_exit']
+        assert r.service._active_orders() == [kept]
+    else:
+        assert not events
+        assert r.service._active_order(original['id'])['active']
 
 
 @pytest.mark.parametrize('action', ['Buy','Sell'])
@@ -293,6 +451,121 @@ def test_missing_atr_never_fabricates_fixed_target_and_fills_defaults_when_ready
     row=r.service._active_order(row['id'])
     assert row['atr']==120 and row['target_price']==20240 and row['stop_price']==19940
     assert r.service.snapshot()['status']['pending_default_atr']==0
+
+
+@pytest.mark.parametrize('rebind', [False, True])
+def test_later_trading_day_can_reuse_closed_app_id_without_rewriting_history(rig, rebind):
+    import copy
+    import external_reconciliation as er
+    r = rig
+    old = app(r, quantity=1)
+    sync(r)
+    fill(r, old, 1, status='Filled')
+    old.status.deals = [NS(seq='old-fill', quantity=1, price=20000, ts=r.now[0].timestamp())]
+    sync(r)
+    original = r.service._active_orders()[0]
+    r.lots.clear()
+    sync(r)
+    with db.read_session(r.path) as conn:
+        before = dict(conn.execute('SELECT * FROM managed_orders WHERE id=?', (original['id'],)).fetchone())
+        imported = dict(conn.execute('SELECT * FROM broker_external_orders WHERE order_id=?', (original['id'],)).fetchone())
+        fills = [tuple(row) for row in conn.execute('SELECT * FROM pnl_fills WHERE order_id=?', (original['id'],))]
+    r.update('2026-10-30 15:02:03')
+    new = copy.deepcopy(old)
+    new.order.id = 'new-cache-id' if rebind else old.order.id
+    new.order.ordno = 'new-day-ordno'
+    new.order.action = 'Sell'
+    new.status.order_datetime = r.now[0]
+    if not rebind:
+        # Reproduce reuse across both product and direction, as seen in the
+        # broker cache, while keeping the original TMF history untouched.
+        new.contract.code = new.contract.symbol = 'MXFL6'
+        r.broker.Contracts.Futures.MXF = [new.contract]
+        r.service.position_sync_codes = {'TMFR1', 'TMF209912', 'MXFL6'}
+        r.service.contract_cache.append(dict(code='MXFL6', delivery_month='202612',
+            delivery_date='2026-12-16', name='mini', tick=1))
+        r.broker.contract = new.contract
+    if rebind:
+        new.status.status = 'Submitted'; new.status.deal_quantity = 0; new.status.deals = []
+        r.broker.trades[:] = [new]
+        sync(r)
+        new.status.status = 'Filled'; new.status.deal_quantity = 1
+    new.status.deals = [NS(seq='new-fill', quantity=1, price=20100, ts=r.now[0].timestamp())]
+    r.broker.trades[:] = [new]
+    day = er.order_trading_day(r.now[0], r.service._calendar)
+    r.lots[:] = [NS(code=r.broker.contract.code, direction='Sell', date=day,
+        quantity=1, entry_quantity=1, price=20100, currency='TWD', dseq=new.order.ordno)]
+    sync(r)
+    current = r.service._active_orders()[0]
+    if rebind:
+        new.order.id = old.order.id
+        sync(r)  # the full identity wins even when its new cache ID collides
+    sync(r)
+    assert current['id'] != original['id'] and current['action'] == 'Sell'
+    assert current['avg_fill_price'] == 20100 and len(r.service.orders()) == 2
+    assert r.service._active_order(current['id'])['entry_trade_id'] == old.order.id
+    # The historical P&L recovery path must not consume the new day's fills.
+    r.service._sync_pnl_history({old.order.id: new})
+    with db.read_session(r.path) as conn:
+        assert dict(conn.execute('SELECT * FROM managed_orders WHERE id=?', (original['id'],)).fetchone()) == before
+        assert dict(conn.execute('SELECT * FROM broker_external_orders WHERE order_id=?', (original['id'],)).fetchone()) == imported
+        assert [tuple(row) for row in conn.execute('SELECT * FROM pnl_fills WHERE order_id=?', (original['id'],))] == fills
+        assert conn.execute('SELECT COUNT(*) FROM broker_external_orders WHERE broker_trade_id=?', (old.order.id,)).fetchone()[0] == 2
+        events = [json.loads(row[0]) for row in conn.execute('SELECT document FROM position_sync_events WHERE order_id=?', (current['id'],))]
+        assert sum(event['kind'] == 'broker_short_id_reused' for event in events) == 1
+        assert next(event for event in events if event['kind'] == 'broker_short_id_reused')['broker_operation'] == 'none'
+    assert len(r.apis) == 1 and len(r.broker.trades) == 1
+    assert r.service._public_order(before)['broker_order_filled_quantity'] == 1
+    # A historical row must never authorize cancelling the current cache ID.
+    import order_reconciliation as rec
+    pending = copy.deepcopy(new)
+    pending.status.status = 'Submitted'; pending.status.deal_quantity = 0; pending.status.deals = []
+    with db.read_session(r.path) as conn:
+        identities = [dict(row) for row in conn.execute('SELECT * FROM broker_order_identities WHERE order_id=?', (before['id'],))]
+    with pytest.raises(rec.Conflict, match='完整身分不符'):
+        rec._validate_action(r.service, dict(kind='order', action='cancel_working', target_id=before['id']),
+            dict(target=before, account_key=er.account_key(r.broker.futopt_account), identities=identities,
+                 broker=dict(rejected_orders=0, truncated=False, orders=[rec.describe_trade(r.service, pending)])))
+
+
+@pytest.mark.parametrize('case', ['working', 'remaining', 'broker_remaining', 'same_day', 'unknown_command', 'pending_exit'])
+def test_short_id_collision_keeps_ambiguous_and_unresolved_gates_closed(rig, case):
+    import copy
+    r = rig
+    old = app(r, quantity=1)
+    sync(r)
+    if case == 'remaining':
+        fill(r, old, 1, status='Filled')
+    sync(r)
+    original = r.service._active_orders()[0]
+    if case != 'working' and case != 'remaining':
+        old.status.status = 'Cancelled'; old.status.cancel_quantity = 1
+        sync(r)
+    new = copy.deepcopy(old)
+    if case != 'same_day':
+        r.update('2026-10-30 15:02:03')
+    new.status.order_datetime = r.now[0]
+    new.order.ordno = 'other-ordno'
+    new.status.status = 'Submitted'; new.status.cancel_quantity = 0
+    r.broker.trades[:] = [new]
+    if case == 'broker_remaining':
+        r.lots[:] = [NS(code=r.broker.contract.code, direction='Buy', date='20261030',
+            quantity=1, entry_quantity=1, price=20000, currency='TWD', dseq=old.order.ordno)]
+    with db.session(r.path) as conn:
+        if case == 'unknown_command':
+            conn.execute('INSERT INTO trade_commands VALUES (?,?,?,?,?,?,?,?,?)',
+                ('unknown-order','TMFR1','simulation',json.dumps(dict(name='place_order',payload={})),
+                 'unknown',str(r.now[0]),str(r.now[0]),'{}',409))
+        if case == 'pending_exit':
+            conn.execute("UPDATE managed_orders SET exit_status='unknown' WHERE id=?", (original['id'],))
+        conn.commit()
+        before = dict(conn.execute('SELECT * FROM managed_orders WHERE id=?', (original['id'],)).fetchone())
+    r.service._sync_managed_orders(force=True)
+    assert not r.service._broker_ready
+    with db.read_session(r.path) as conn:
+        assert dict(conn.execute('SELECT * FROM managed_orders WHERE id=?', (original['id'],)).fetchone()) == before
+        assert conn.execute('SELECT COUNT(*) FROM broker_external_orders').fetchone()[0] == 1
+    assert len(r.service.orders()) == 1 and len(r.apis) == 1 and len(r.broker.trades) == 1
 
 
 def test_realized_report_arriving_later_enriches_the_already_synchronized_close(rig):

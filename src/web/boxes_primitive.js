@@ -204,7 +204,8 @@
         fill: style.fill,
         border: style.border,
         dashed: box.state === 'broken',
-        label: box.box_type === 'gap' ? '1h 跳空缺口' : '#' + box.box_id + (box.adjusted ? ' ✎' : ''),
+        label: box.box_type === 'gap' ? '1h 跳空缺口'
+          : src._opts.labelPrefix + '#' + box.box_id + (box.adjusted ? ' ✎' : ''),
         editable: src.isEditable(box),
         active: box === src._active,
         topText: String(Math.round(box.top)),
@@ -216,7 +217,7 @@
 
   // ----------------------------------------------------------------- primitive
   function BoxesPrimitive(options) {
-    this._opts = Object.assign({ showLabels: true, visible: true }, options || {});
+    this._opts = Object.assign({ showLabels: true, visible: true, editable: true, labelPrefix: '' }, options || {});
     this._boxes = [];
     this._chart = null;
     this._series = null;
@@ -235,7 +236,9 @@
 
   // Only the live boxes -- the ones whose right edge is still advancing -- can be
   // reshaped; the rest are history.
-  BoxesPrimitive.prototype.isEditable = function (box) { return box.box_type !== 'gap' && !!box.open; };
+  BoxesPrimitive.prototype.isEditable = function (box) {
+    return this._opts.editable && box.box_type !== 'gap' && !!box.open;
+  };
 
   // Hit test in pane CSS pixels.  Returns { box, part } with part 'top', 'bottom'
   // or 'body', or null.  Edges win over the body, and the grab band is a few px

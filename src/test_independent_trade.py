@@ -546,6 +546,67 @@ def test_session_down_skips_margin_and_finishes_queued_commands_without_relogin(
     assert 'session_down' in status['error'] and '自動重連已停用' in status['error']
 
 
+def expire_token(r):
+    """Reproduce 2026-12-31 19:27: the status RPC gets a 401 and no callback fires."""
+    original = r.broker.update_status
+    def unauthorized(*args, **kwargs):
+        raise RuntimeError('SessionNotEstablished: response code: 401 Unauthorized')
+    r.broker.update_status = unauthorized
+    r.service.last_rpc_sync = float('-inf')
+    r.runtime.step()
+    return original
+
+
+def test_expired_token_without_callback_explains_disabled_reconnect(rig):
+    r = rig
+    r.runtime.step()
+    expire_token(r)
+    for _ in range(3):
+        r.mono[0] += 200
+        r.runtime.step()
+    error = r.client.get('/api/snapshot').json()['status']['error']
+    assert len(r.apis) == 1
+    assert error.count('自動重連已停用') == 1
+
+
+def test_expired_token_relogs_in_and_reconciles_when_enabled(rig):
+    r = rig
+    r.service.health_settings = replace(r.service.health_settings, trading_reconnect_enabled=True)
+    r.runtime.step()
+    request(r)
+    r.runtime.step()
+    r.runtime.step()
+    held = r.service._active_orders()
+    assert len(held) == 1 and len(r.broker.trades) == 1
+    original = expire_token(r)
+    assert r.service._recovery.pending and not r.service._broker_ready
+    r.runtime.step()
+    assert len(r.apis) == 1  # wait for the backoff before a new login
+    # A failed login must back off instead of retrying every cycle.
+    factory = r.service.api_factory
+    failures = []
+    def refused(simulation):
+        failures.append(simulation)
+        raise ConnectionError('offline')
+    r.service.api_factory = refused
+    r.mono[0] += 6
+    for _ in range(5):
+        r.runtime.step()
+    assert len(failures) == 1 and not r.service._broker_ready
+    r.service.api_factory = factory
+    r.broker.update_status = original
+    r.mono[0] += 130
+    r.update()
+    r.runtime.step()
+    r.update()
+    r.runtime.step()
+    assert len(r.apis) == 2
+    assert r.service._broker_ready and not r.service._recovery.pending
+    # The position is kept and no order is repeated by the reconnect.
+    assert [row['id'] for row in r.service._active_orders()] == [held[0]['id']]
+    assert len(r.broker.trades) == 1
+
+
 def test_snapshot_age_is_checked_even_with_a_fresh_heartbeat(rig):
     r = rig
     r.runtime.step()

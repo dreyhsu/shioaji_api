@@ -8,9 +8,10 @@
   const taipeiDate = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   let currentMonth = taipeiDate().slice(0, 7), today = taipeiDate(), selected = null;
   let requestId = 0, dayRequestId = 0;
+  const requestedMonths = new Set();
   const query = extra => new URLSearchParams({...extra, ...($('contract').value ? {contract_code: $('contract').value} : {})});
-  async function json(url) {
-    const response = await fetch(url, {cache:'no-store', signal: AbortSignal.timeout(15000)});
+  async function json(url, method='GET') {
+    const response = await fetch(url, {method, cache:'no-store', signal: AbortSignal.timeout(15000)});
     if (!response.ok) throw new Error(`讀取失敗（${response.status}）`);
     return response.json();
   }
@@ -18,6 +19,8 @@
   function closeDetails() { selected=null; dayRequestId++; $('detail').hidden=true; document.querySelectorAll('.day.selected').forEach(el=>el.classList.remove('selected')); }
   function render(data) {
     today = data.today;
+    const broker = data.basis === 'broker_realized_net';
+    const total = broker ? data.summary.net_pnl : data.summary.gross_pnl;
     const mode = {mock:'離線 Mock',simulation:'模擬交易',production:'正式交易'}[data.mode];
     $('mode').textContent=mode; $('mode').className=`badge ${data.mode}`;
     const prior = $('contract').value;
@@ -25,7 +28,13 @@
     // Preserve even a temporarily unavailable selection; never silently broaden its scope.
     if (prior && !data.contracts.includes(prior)) $('contract').add(new Option(prior,prior));
     $('contract').value=prior;
-    $('total').textContent=money(data.summary.gross_pnl); $('total').className=tone(data.summary.gross_pnl);
+    $('total-label').textContent=broker ? '本月已實現淨損益' : '本月已實現毛損益';
+    $('total').textContent=money(total); $('total').className=tone(total);
+    $('costs').textContent=broker ? (data.ledger_available ? `手續費 $${number.format(data.summary.fee)} · 期交稅 $${number.format(data.summary.tax)}` : 'TWD') : 'TWD · 未扣手續費及交易稅';
+    $('orders-label').textContent=broker ? '沖銷明細' : '平倉訂單';
+    $('orders-note').textContent=broker ? '依券商明細筆數' : '依當月原始訂單去重';
+    $('date-basis').textContent=broker ? '券商交易日 · 新台幣沖銷 · 歷史查詢不含當日' : '台北實際平倉日期 · 本系統管理交易';
+    $('summary-note').textContent=broker ? '淨損益已扣除手續費及期交稅。未平倉浮動損益不計入。' : '分批平倉分次認列。未平倉浮動損益不計入。';
     $('orders').textContent=number.format(data.summary.order_count); $('quantity').textContent=number.format(data.summary.quantity);
     if(!data.ledger_available) for(const key of ['total','orders','quantity']) $(key).textContent='—';
     const [year, month] = currentMonth.split('-').map(Number);
@@ -36,18 +45,21 @@
     for(let i=0;i<leading;i++) {const blank=document.createElement('div');blank.className='blank';grid.append(blank);}
     for(const day of data.days) {
       const btn=document.createElement('button'); btn.type='button';
-      btn.className=`day ${day.order_count ? day.gross_pnl>0?'profit':day.gross_pnl<0?'loss':'flat' : ''} ${day.date===today?'is-today':''} ${day.date===selected?'selected':''}`;
-      const emptyLabel = !data.ledger_available ? '資料待建立' : data.incomplete_order_count ? '無可認列紀錄' : '無平倉';
-      btn.setAttribute('aria-label',`${day.date}，${day.order_count ? `${money(day.gross_pnl)}，${day.order_count} 筆，${day.quantity} 口`:emptyLabel}`);
+      const amount=broker ? day.net_pnl : day.gross_pnl;
+      btn.className=`day ${day.order_count ? amount>0?'profit':amount<0?'loss':'flat' : ''} ${day.date===today?'is-today':''} ${day.date===selected?'selected':''}`;
+      const emptyLabel = broker && amount === null ? (day.date >= today ? '尚未列入歷史查詢' : '等待券商同步') : '無平倉';
+      btn.setAttribute('aria-label',`${day.date}，${day.order_count ? `${money(amount)}，${day.order_count} 筆，${day.quantity} 口`:emptyLabel}`);
       if(day.date===today) btn.setAttribute('aria-current','date');
-      for(const [cls,text] of [['date',day.date.slice(-2)], ...(day.order_count ? [['amount',money(day.gross_pnl)],['count',`${day.order_count} 筆 · ${day.quantity} 口`]] : [['empty',emptyLabel]])]) {
+      for(const [cls,text] of [['date',day.date.slice(-2)], ...(day.order_count ? [['amount',money(amount)],['count',`${day.order_count} 筆 · ${day.quantity} 口`]] : [['empty',emptyLabel]])]) {
         const span=document.createElement('span');span.className=cls;span.textContent=text;btn.append(span);
       }
       btn.addEventListener('click',()=>showDay(day.date));grid.append(btn);
     }
     while(grid.children.length%7){const blank=document.createElement('div');blank.className='blank';grid.append(blank);}
     $('updated').textContent=data.updated_at ? `成交資料更新：${data.updated_at.replace('T',' ').slice(0,19)}（台北）`:'尚無完整平倉紀錄';
-    if(!data.ledger_available) message('成交明細尚未建立。請更新並重啟服務；現有舊資料不會以估算值計入。','warning');
+    if(broker && !data.ledger_available) message(`券商沖銷明細同步中（${data.covered_dates.length}/${data.expected_date_count} 天）。完成後顯示月總額。`,'warning');
+    else if(broker) message(data.through_date ? `券商歷史沖銷已同步至 ${data.through_date}。` : '這個月尚無可查詢的歷史日期。');
+    else if(!data.ledger_available) message('成交明細尚未建立。','warning');
     else if(data.incomplete_order_count) message(`全部歷史中有 ${data.incomplete_order_count} 筆已平倉訂單的資料不完整，尚未計入。可能缺成交時間、價格、乘數或完整口數；不一定屬於本月。`,'warning');
     else message(data.summary.order_count ? '僅顯示已確認成交的毛損益。點選日期查看平倉明細。':'本月尚無可認列的平倉交易。');
   }
@@ -58,7 +70,17 @@
       if(id!==requestId) return;
       if(initial && data.today.slice(0,7)!==currentMonth) {currentMonth=data.today.slice(0,7);data=await json(`/api/pnl-calendar?${query({month:currentMonth})}`);}
       if(id!==requestId) return;
-      render(data); if(selected) await showDay(selected, false);
+      render(data);
+      if(data.basis === 'broker_realized_net' && !data.ledger_available && !requestedMonths.has(data.month)) {
+        requestedMonths.add(data.month);
+        try {
+          await json(`/api/pnl-calendar/sync?${new URLSearchParams({month:data.month})}`, 'POST');
+        } catch(error) {
+          requestedMonths.delete(data.month);
+          if(id===requestId) message('券商損益同步暫時無法排程。','warning');
+        }
+      }
+      if(id===requestId && selected) await showDay(selected, false);
     } catch(error) {
       if(id!==requestId) return;
       // Remove stale statistics instead of presenting old amounts as current data.
@@ -75,12 +97,19 @@
     try {
       const data=await json(`/api/pnl-calendar/day?${query({date})}`);
       if(id!==dayRequestId) return;
-      $('detail-summary').textContent=data.fills.length ? `${money(data.summary.gross_pnl)} · ${data.summary.order_count} 筆 · ${data.summary.quantity} 口 · 未扣費稅`:'當日無可認列的平倉交易。';
+      const broker=data.basis === 'broker_realized_net';
+      $('fill-date-label').textContent=broker ? '券商交易日' : '台北平倉時間';
+      $('fill-order-label').textContent=broker ? '平倉書號' : '訂單 ID';
+      $('fill-pnl-label').textContent=broker ? '淨損益 TWD' : '毛損益 TWD';
+      const amount=broker ? data.summary.net_pnl : data.summary.gross_pnl;
+      const empty=broker && amount === null ? (date >= today ? '尚未列入歷史查詢。' : '等待券商同步。') : '當日無可認列的平倉交易。';
+      $('detail-summary').textContent=data.fills.length ? `${money(amount)} · ${data.summary.order_count} 筆 · ${data.summary.quantity} 口` : empty;
       for(const fill of data.fills) {
         const row=document.createElement('tr');
-        const stamp=fill.filled_at.length===10 ? `${fill.filled_at}（僅交易日）` : fill.filled_at.replace('T',' ').slice(0,19);
-        const values=[stamp,fill.order_id,fill.contract_code,fill.action==='Buy'?'多單':'空單',fill.quantity,number.format(fill.entry_price),number.format(fill.exit_price),money(fill.gross_pnl)];
-        values.forEach((text,i)=>{const cell=document.createElement('td');cell.textContent=text;if(i===1) cell.title=text;if(i===7) cell.className=tone(fill.gross_pnl);row.append(cell);});
+        const stamp=broker ? fill.date : fill.filled_at.length===10 ? `${fill.filled_at}（僅交易日）` : fill.filled_at.replace('T',' ').slice(0,19);
+        const pnl=broker ? fill.net_pnl : fill.gross_pnl;
+        const values=[stamp,fill.order_id || '—',fill.contract_code,fill.action==='Buy'?'多單':'空單',fill.quantity,number.format(fill.entry_price),number.format(fill.exit_price),money(pnl)];
+        values.forEach((text,i)=>{const cell=document.createElement('td');cell.textContent=text;if(i===1) cell.title=text;if(i===7) cell.className=tone(pnl);row.append(cell);});
         $('fills').append(row);
       }
     } catch(error) {if(id===dayRequestId) $('detail-summary').textContent=`${error.message}，請再選取日期重試。`;}

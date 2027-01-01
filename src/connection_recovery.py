@@ -8,7 +8,7 @@ import sqlite3
 import time
 
 
-def error_kind(error: BaseException) -> str:
+def error_kind(error: BaseException, *, distinguish_permission=False) -> str:
     """Inspect both exception links, preserving DB/auth precedence over text."""
     pending, seen, kinds = [error], set(), set()
     while pending:
@@ -27,13 +27,16 @@ def error_kind(error: BaseException) -> str:
             kinds.add("session")
         elif re.search(r"\b(quotaexceeded|quota exceeded|data usage exceeded|usage limit exceeded)\b", text):
             kinds.add("quota")
+        elif distinguish_permission and isinstance(current, PermissionError):
+            kinds.add("permission")
         elif isinstance(current, (TimeoutError, ConnectionError, OSError)):
             kinds.add("transport")
         if current.__cause__ is not None:
             pending.append(current.__cause__)
         if current.__context__ is not None:
             pending.append(current.__context__)
-    return next((kind for kind in ("database", "rate_limit", "authentication", "session", "quota", "transport") if kind in kinds), "other")
+    priority = ("database", "rate_limit", "authentication", "session", "quota", "transport", "permission")
+    return next((kind for kind in priority if kind in kinds), "other")
 
 
 @dataclass(frozen=True)

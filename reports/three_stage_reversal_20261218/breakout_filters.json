@@ -1,0 +1,200 @@
+[
+  {
+    "basis": "signal",
+    "filter": "base",
+    "n": 44,
+    "wins": 16,
+    "win_ci": [
+      0.23783334127491426,
+      0.5113389272110895
+    ],
+    "average_r": 0.01758620238526489,
+    "median_r": -0.5549754901960784,
+    "total_net_ntd": -2259.0,
+    "average_ntd": -51.34090909090909,
+    "profit_factor": 1.0320601110254952,
+    "reasons": {
+      "target": 12,
+      "stop": 21,
+      "time": 11
+    }
+  },
+  {
+    "basis": "signal",
+    "filter": "vwap",
+    "n": 24,
+    "wins": 13,
+    "win_ci": [
+      0.3507455355310663,
+      0.7210894164831857
+    ],
+    "average_r": 0.4570279042494567,
+    "median_r": 0.111299774782742,
+    "total_net_ntd": 17452.0,
+    "average_ntd": 727.1666666666666,
+    "profit_factor": 2.2117344965476438,
+    "reasons": {
+      "target": 10,
+      "stop": 8,
+      "time": 6
+    }
+  },
+  {
+    "basis": "signal",
+    "filter": "volume",
+    "n": 26,
+    "wins": 11,
+    "win_ci": [
+      0.255441899027294,
+      0.6105170307888017
+    ],
+    "average_r": 0.11653283030842727,
+    "median_r": -0.25501466275659823,
+    "total_net_ntd": -213.0,
+    "average_ntd": -8.192307692307692,
+    "profit_factor": 1.2456216415858743,
+    "reasons": {
+      "target": 7,
+      "time": 9,
+      "stop": 10
+    }
+  },
+  {
+    "basis": "signal",
+    "filter": "vwap_volume",
+    "n": 12,
+    "wins": 9,
+    "win_ci": [
+      0.4676896608793401,
+      0.9110599603710388
+    ],
+    "average_r": 0.900477463093519,
+    "median_r": 1.1616594860747806,
+    "total_net_ntd": 14096.0,
+    "average_ntd": 1174.6666666666667,
+    "profit_factor": 8.252901338145872,
+    "reasons": {
+      "target": 6,
+      "time": 5,
+      "stop": 1
+    }
+  },
+  {
+    "basis": "signal",
+    "filter": "vwap_volume_close",
+    "n": 5,
+    "wins": 3,
+    "win_ci": [
+      0.23071993220883702,
+      0.8823817688407467
+    ],
+    "average_r": -0.10560689553143403,
+    "median_r": 0.0008230452674897119,
+    "total_net_ntd": -2804.0,
+    "average_ntd": -560.8,
+    "profit_factor": 0.5425759545908714,
+    "reasons": {
+      "time": 4,
+      "stop": 1
+    }
+  },
+  {
+    "basis": "month",
+    "filter": "base",
+    "n": 40,
+    "wins": 13,
+    "win_ci": [
+      0.20084316962661727,
+      0.4798254191110202
+    ],
+    "average_r": -0.0978581652941303,
+    "median_r": -0.7872583540458437,
+    "total_net_ntd": -7319.0,
+    "average_ntd": -182.975,
+    "profit_factor": 0.8303583475640587,
+    "reasons": {
+      "stop": 20,
+      "time": 11,
+      "target": 9
+    }
+  },
+  {
+    "basis": "month",
+    "filter": "vwap",
+    "n": 21,
+    "wins": 10,
+    "win_ci": [
+      0.28343712296762946,
+      0.6763078209973326
+    ],
+    "average_r": 0.24852139113581892,
+    "median_r": -0.1363984674329502,
+    "total_net_ntd": 10832.0,
+    "average_ntd": 515.8095238095239,
+    "profit_factor": 1.5765494786491139,
+    "reasons": {
+      "stop": 8,
+      "target": 7,
+      "time": 6
+    }
+  },
+  {
+    "basis": "month",
+    "filter": "volume",
+    "n": 25,
+    "wins": 10,
+    "win_ci": [
+      0.23403057664190918,
+      0.5926087221487266
+    ],
+    "average_r": 0.043460340650861545,
+    "median_r": -0.33548387096774196,
+    "total_net_ntd": -2713.0,
+    "average_ntd": -108.52,
+    "profit_factor": 1.088073746499494,
+    "reasons": {
+      "time": 9,
+      "stop": 10,
+      "target": 6
+    }
+  },
+  {
+    "basis": "month",
+    "filter": "vwap_volume",
+    "n": 11,
+    "wins": 8,
+    "win_ci": [
+      0.4343497069897538,
+      0.9025411942607853
+    ],
+    "average_r": 0.8057530467233419,
+    "median_r": 0.40373134328358207,
+    "total_net_ntd": 11396.0,
+    "average_ntd": 1036.0,
+    "profit_factor": 6.949114358166801,
+    "reasons": {
+      "target": 5,
+      "time": 5,
+      "stop": 1
+    }
+  },
+  {
+    "basis": "month",
+    "filter": "vwap_volume_close",
+    "n": 5,
+    "wins": 3,
+    "win_ci": [
+      0.23071993220883702,
+      0.8823817688407467
+    ],
+    "average_r": -0.10560689553143403,
+    "median_r": 0.0008230452674897119,
+    "total_net_ntd": -2804.0,
+    "average_ntd": -560.8,
+    "profit_factor": 0.5425759545908714,
+    "reasons": {
+      "time": 4,
+      "stop": 1
+    }
+  }
+]

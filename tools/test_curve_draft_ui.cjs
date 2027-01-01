@@ -159,6 +159,7 @@ const key = (key, props = {}) => document.fire('keydown', { key, ...props });
   Object.assign(context, { chartRequest: 0, DAYS: 30, hoverCurves: [], framed: true,
     applySeries() {}, renderLegendRows() {}, renderTrendlineList() {},
     boxes: { setBoxes: () => true }, gaps: { setBoxes: () => true }, boxDrag: { hit: null },
+    hourlyBoxes: { setBoxes: () => true }, hourlyBoxesEnabled: false,
     frameInitialViewport() {}, indicators: new Map(), updateTimeframeButtons() {},
     URL, location: { href: 'http://localhost/' }, history: { replaceState() {} },
     SNRStatus: { setFreshness() {} }, console });

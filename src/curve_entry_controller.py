@@ -54,7 +54,7 @@ class CurveEntryController:
             pending = self.snapshot()
             if pending and pending["state"] in {"armed", "submitting"}:
                 raise ValueError("已有啟用或待核對的曲線進場，請先取消或核對")
-            contracts = {item["code"] for item in service.contracts()}
+            contracts = {item["code"] for item in service.entry_contracts()}
             if contract_code not in contracts:
                 raise ValueError("請選擇有效的月份合約")
             service._validate_connected_mode()

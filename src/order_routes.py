@@ -14,7 +14,7 @@ from trade_client import TradeClient, command_id
 
 
 class RequestIn(BaseModel):
-    name: Literal['refresh_reconciliation', 'preview_reconciliation', 'apply_reconciliation']
+    name: Literal['refresh_reconciliation', 'preview_reconciliation', 'apply_reconciliation', 'close_expired_reconciliation']
     payload: dict = Field(default_factory=dict)
 
 
@@ -62,7 +62,7 @@ def execute_mock(service, identity, name, payload, target=None):
             if saved['state']=='succeeded':return saved['result']
             raise HTTPException(saved['http_status'] or 409,(saved['result'] or {}).get('detail','指令結果待核對'))
         try:
-            if name in {'close_position','set_position_role'}:
+            if name in {'close_position','set_position_role','set_position_swing'}:
                 result=getattr(service,name)(target,**payload)
             else:
                 result=reconciliation.execute(service,name,payload,identity)
@@ -70,7 +70,7 @@ def execute_mock(service, identity, name, payload, target=None):
         except reconciliation.Conflict as error:
             state,status,result='failed',409,{'detail':str(error)}
         except ValueError as error:
-            if name not in {'close_position','set_position_role'}:
+            if name not in {'close_position','set_position_role','set_position_swing'}:
                 state,status,result='unknown',409,{'detail':'處理結果待核對，不自動重送','error_type':type(error).__name__}
             else:
                 from trading import RiskConflict, RiskConfirmation

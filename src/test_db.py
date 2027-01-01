@@ -47,6 +47,52 @@ def test_schema_is_idempotent(tmp_path):
         connection.close()
 
 
+def test_legacy_broker_short_id_migration_preserves_records_and_full_identity_constraint(tmp_path):
+    import sqlite3
+    connection = db.connect(tmp_path / 'legacy-short-id.db')
+    connection.executescript(db.SCHEMA.replace(
+        'broker_trade_id TEXT NOT NULL, order_id TEXT, document TEXT NOT NULL,',
+        'broker_trade_id TEXT NOT NULL UNIQUE, order_id TEXT, document TEXT NOT NULL,'))
+    original = ('full-old', 'TMFR1', 0, 'reused', 'old-order', '{"status":"Filled"}', 'old', 'old')
+    connection.execute('INSERT INTO broker_external_orders VALUES (?,?,?,?,?,?,?,?)', original)
+    connection.commit()
+    db.init_schema(connection)
+    db.init_schema(connection)
+    assert tuple(connection.execute('SELECT * FROM broker_external_orders').fetchone()) == original
+    connection.execute('INSERT INTO broker_external_orders VALUES (?,?,?,?,?,?,?,?)',
+        ('full-new', 'TMFR1', 0, 'reused', 'new-order', '{}', 'new', 'new'))
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute('INSERT INTO broker_external_orders VALUES (?,?,?,?,?,?,?,?)',
+            ('full-old', 'TMFR1', 0, 'different', 'bad-order', '{}', 'new', 'new'))
+    connection.close()
+
+
+def test_broker_short_id_migration_failure_rolls_back_history(tmp_path):
+    connection = db.connect(tmp_path / 'short-id-rollback.db')
+    connection.executescript(db.SCHEMA.replace(
+        'broker_trade_id TEXT NOT NULL, order_id TEXT, document TEXT NOT NULL,',
+        'broker_trade_id TEXT NOT NULL UNIQUE, order_id TEXT, document TEXT NOT NULL,'))
+    original = ('full-old', 'TMFR1', 0, 'reused', 'old-order', '{}', 'old', 'old')
+    connection.execute('INSERT INTO broker_external_orders VALUES (?,?,?,?,?,?,?,?)', original)
+    connection.commit()
+    class FailingConnection:
+        def __enter__(self):
+            return connection.__enter__()
+        def __exit__(self, *args):
+            return connection.__exit__(*args)
+        def execute(self, sql, *args):
+            if sql.startswith('ALTER TABLE broker_external_orders_id_migration'):
+                raise RuntimeError('interrupted migration')
+            return connection.execute(sql, *args)
+    with pytest.raises(RuntimeError, match='interrupted'):
+        db._migrate_broker_short_ids(FailingConnection())
+    assert tuple(connection.execute('SELECT * FROM broker_external_orders').fetchone()) == original
+    assert not connection.execute("SELECT name FROM sqlite_master WHERE name='broker_external_orders_id_migration'").fetchone()
+    db.init_schema(connection)
+    assert tuple(connection.execute('SELECT * FROM broker_external_orders').fetchone()) == original
+    connection.close()
+
+
 def test_curve_entry_direction_migrates_existing_rows(tmp_path):
     connection = db.connect(tmp_path / "legacy.db")
     legacy_schema = db.SCHEMA.replace("  action TEXT NOT NULL DEFAULT 'Buy' CHECK (action IN ('Buy', 'Sell')),\n", "")

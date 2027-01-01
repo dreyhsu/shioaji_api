@@ -1,4 +1,4 @@
-"""Independent tick subscriber; publish latest quotes once per second.
+"""Independent tick subscriber; publish complete batches at the configured cadence.
 
 Example: conda run -n tss python src/tick_fetcher.py --codes TMFR1
 This process owns its session and never imports or starts monitor/trading.

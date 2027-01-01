@@ -209,14 +209,21 @@ def report(conn, mode, month, contract_code=None):
     return sorted(details, key=lambda row: (row['filled_at'], row['order_id'])), contracts, pending, latest, True
 
 
-def aggregate(rows):
-    return dict(gross_pnl=float(sum((_decimal(row['gross_pnl']) for row in rows), Decimal(0))),
-                order_count=len({row['order_id'] for row in rows}), quantity=sum(row['quantity'] for row in rows))
+def aggregate(rows, *, broker=False):
+    gross = sum((_decimal(row['gross_pnl']) for row in rows), Decimal(0))
+    quantity = sum(row['quantity'] for row in rows)
+    if broker:
+        fee = sum((_decimal(row['fee']) for row in rows), Decimal(0))
+        tax = sum((_decimal(row['tax']) for row in rows), Decimal(0))
+        return dict(gross_pnl=float(gross), fee=float(fee), tax=float(tax), net_pnl=float(gross - fee - tax),
+                    order_count=len(rows), quantity=quantity)
+    return dict(gross_pnl=float(gross), order_count=len({row['order_id'] for row in rows}), quantity=quantity)
 
 
 def create_router(context):
     """context() supplies db_path/mode/now/lock without importing Dashboard."""
     from contextlib import nullcontext
+    import broker_pnl
     import db
     from fastapi import APIRouter, HTTPException, Query
     from fastapi.responses import FileResponse
@@ -233,19 +240,29 @@ def create_router(context):
             raise HTTPException(503, '損益模式尚未設定')
         try:
             with settings.get('lock') or nullcontext():
-                with db.read_session(settings['db_path']) as conn:
-                    conn.execute('BEGIN')
-                    rows, contracts, pending, updated, available = report(conn, mode, month, contract_code)
                 now = settings['now']()
                 if hasattr(now, 'to_pydatetime'):
                     now = now.to_pydatetime()
                 if now.tzinfo is None:
                     now = now.replace(tzinfo=TAIPEI)
-                today = now.astimezone(TAIPEI).date().isoformat()
+                today = now.astimezone(TAIPEI).date()
+                with db.read_session(settings['db_path']) as conn:
+                    conn.execute('BEGIN')
+                    if mode == 'production':
+                        rows, contracts, synced, expected, complete = broker_pnl.report(conn, mode, month, today, contract_code)
+                        if not contracts:
+                            contracts = [row[0] for row in conn.execute(
+                                'SELECT DISTINCT contract_code FROM managed_orders WHERE simulation=0 ORDER BY contract_code')]
+                        return rows, dict(mode=mode, currency='TWD', timezone='Asia/Taipei', basis='broker_realized_net',
+                            month=month, today=today.isoformat(), contracts=contracts, contract_code=contract_code,
+                            ledger_available=complete, covered_dates=list(synced),
+                            expected_date_count=len(expected), through_date=expected[-1] if expected else None,
+                            updated_at=max(synced.values(), default=None))
+                    rows, contracts, pending, updated, available = report(conn, mode, month, contract_code)
         except (sqlite3.Error, OSError):
             raise HTTPException(503, '損益資料暫時無法讀取，請稍後重試') from None
         return rows, dict(mode=mode, currency='TWD', timezone='Asia/Taipei', basis='realized_gross',
-            month=month, today=today, contracts=contracts, contract_code=contract_code,
+            month=month, today=today.isoformat(), contracts=contracts, contract_code=contract_code,
             incomplete_order_count=pending, incomplete_scope='all_history', ledger_available=available,
             updated_at=updated)
 
@@ -262,12 +279,32 @@ def create_router(context):
     def month_report(month: str = Query(pattern=r'^\d{4}-\d{2}$'), contract_code: str | None = Query(default=None, min_length=1, max_length=24)):
         start = valid_month(month)
         rows, metadata = load(month, contract_code)
+        broker = metadata['mode'] == 'production'
         days = []
         for day in range(1, calendar.monthrange(start.year, start.month)[1] + 1):
             stamp = start.replace(day=day).isoformat()
             daily = [row for row in rows if row['date'] == stamp]
-            days.append(dict(date=stamp, **aggregate(daily)))
-        return dict(**metadata, summary=aggregate(rows), days=days)
+            summary = aggregate(daily, broker=broker)
+            if broker and stamp not in metadata['covered_dates']:
+                summary = dict.fromkeys(summary)
+            days.append(dict(date=stamp, **summary))
+        summary = aggregate(rows, broker=broker)
+        if broker and not metadata['ledger_available']:
+            summary = dict.fromkeys(summary)
+        return dict(**metadata, summary=summary, days=days)
+
+    @router.post('/api/pnl-calendar/sync', status_code=202)
+    def request_sync(month: str = Query(pattern=r'^\d{4}-\d{2}$')):
+        valid_month(month)
+        settings = context()
+        if settings['mode'] != 'production':
+            raise HTTPException(409, '只有正式模式查詢券商沖銷')
+        try:
+            with db.transaction(settings['db_path']) as conn:
+                broker_pnl.request_month(conn, 'production', month)
+        except (sqlite3.Error, OSError):
+            raise HTTPException(503, '損益同步暫時無法排程') from None
+        return dict(month=month)
 
     @router.get('/api/pnl-calendar/day')
     def day_report(date: str = Query(pattern=r'^\d{4}-\d{2}-\d{2}$'), contract_code: str | None = Query(default=None, min_length=1, max_length=24)):
@@ -278,6 +315,10 @@ def create_router(context):
         valid_month(date[:7])
         rows, metadata = load(date[:7], contract_code)
         rows = [row for row in rows if row['date'] == date]
-        return dict(**metadata, date=date, summary=aggregate(rows), fills=rows)
+        broker = metadata['mode'] == 'production'
+        summary = aggregate(rows, broker=broker)
+        if broker and date not in metadata['covered_dates']:
+            summary = dict.fromkeys(summary)
+        return dict(**metadata, date=date, summary=summary, fills=rows)
 
     return router

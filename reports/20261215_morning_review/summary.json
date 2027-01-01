@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-15",
+  "timezone": "Asia/Taipei",
+  "scope": "08:50:10–10:42:37",
+  "contract": "TMFL6",
+  "long_batches": 6,
+  "long_roundtrip_contracts": 14,
+  "long_gross": -16110,
+  "short_gross": -2260,
+  "total_gross": -18370,
+  "closed_roundtrip_contracts": 19,
+  "estimated_closed_cost_per_contract": 44,
+  "estimated_long_net": -16726,
+  "estimated_closed_net": -19206,
+  "remaining_new_short_contracts": 2,
+  "fees_note": "採已保存券商已實現明細每口來回 fee=30、tax=14 外推，非完整券商結算單；不含未平倉兩口的費用及浮動損益。"
+}

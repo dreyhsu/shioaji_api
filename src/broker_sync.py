@@ -12,7 +12,8 @@ from contextlib import closing
 import pandas as pd
 
 import db
-from order_reconciliation import pending_command
+from order_reconciliation import (Conflict, expired_order_history, expired_order_result, mode_of, pending_command,
+                                  record_expired_order, stamp as audit_stamp, unfilled_rod_entry)
 import external_reconciliation as er
 from pnl_calendar import value, normalized_fills
 from position_reconciliation import ReconciliationPending, TERMINAL, text
@@ -43,7 +44,7 @@ def describe(service, trade):
         raise ReconciliationPending('App 委託時間尚未完整，等待券商回報')
     if stamp.tzinfo is not None:
         stamp = stamp.tz_convert('Asia/Taipei').tz_localize(None)
-    day = er.trading_day(stamp, service._calendar)
+    day = er.order_trading_day(stamp, service._calendar)
     if day is None or stamp > pd.Timestamp(service._now()) + pd.Timedelta(seconds=5):
         raise ReconciliationPending('App 委託交易日尚未確認，等待券商回報')
     quantity = value(status,'order_quantity') or value(order,'quantity')
@@ -153,8 +154,11 @@ def synchronize(service, trades, positions, actual, kwargs):
     stamp = str(pd.Timestamp(service._now()))
     account = er.account_key(service._api.futopt_account)
     with db.read_session(service.db_path) as conn:
-        imports = {row['broker_trade_id']: dict(row) for row in conn.execute(
+        imports = [dict(row) for row in conn.execute(
             'SELECT * FROM broker_external_orders WHERE code=? AND simulation=?',
+            (service.code, int(service.simulation)))]
+        imported_orders = {row['id']: dict(row) for row in conn.execute(
+            "SELECT * FROM managed_orders WHERE code=? AND simulation=? AND order_origin='external_order'",
             (service.code, int(service.simulation)))}
         known = {str(row[key]) for row in conn.execute(
             'SELECT entry_trade_id,exit_trade_id FROM managed_orders WHERE code=? AND simulation=?',
@@ -163,24 +167,42 @@ def synchronize(service, trades, positions, actual, kwargs):
             "AND order_origin IN ('external_order','external_position') AND atr=0 AND levels_customized=0 LIMIT 1",
             (service.code,int(service.simulation))).fetchone() is not None
         version=conn.execute('SELECT revision FROM market_data_versions WHERE code=?',(service.code,)).fetchone()
-    imports_by_key = {item['identity_key']:item for item in imports.values()}
+    imports_by_key = {item['identity_key']:item for item in imports}
+    imports_by_id = {}
+    for item in imports:
+        imports_by_id.setdefault(item['broker_trade_id'], []).append(item)
     known |= service.positions.known_ids(trades)
     candidates = {}
     for identity, trade in trades.items():
         terminal = text(value(trade.status,'status')) in TERMINAL
-        if identity in known and identity not in imports:
+        if identity in known and identity not in imports_by_id:
             continue
         try:
             record=describe(service,trade)
         except ReconciliationPending:
-            if terminal and identity not in imports:
+            if terminal and identity not in imports_by_id:
                 continue
             raise
         except (ValueError,TypeError,OverflowError):
-            if terminal and identity not in imports:
+            if terminal and identity not in imports_by_id:
                 continue
             raise ReconciliationPending('App 委託欄位尚未完整，等待券商回報後自動重試') from None
-        if not terminal or identity in imports or record['key'] in imports_by_key:
+        # A cache ID can recur on a later trading day. It never grants permission
+        # to overwrite an older order or release its unresolved claims.
+        for previous in imports_by_id.get(identity, []):
+            if previous['identity_key'] == record['key']:
+                continue
+            old = json.loads(previous['document'])
+            row = imported_orders.get(previous['order_id'])
+            old_terminal = row and old.get('status') in TERMINAL and row['entry_status'] in TERMINAL
+            if (row is None or row['active'] or not (old_terminal or locally_expired(service, row, old))
+                    or row['filled_quantity'] != row['exit_filled_quantity']
+                    or row.get('exit_status') not in TERMINAL | {None}
+                    or not old.get('entry_date') or record['entry_date'] <= old['entry_date']):
+                raise ReconciliationPending('券商委託短 ID 重複且舊單尚未結案或交易日不明，等待完整身分核對')
+        if any(item['key'] == record['key'] for item in candidates.values()):
+            raise ReconciliationPending('券商快照的完整委託身分重複，等待唯一身分核對')
+        if not terminal or identity in imports_by_id or record['key'] in imports_by_key:
             candidates[identity]=record
     # Position-detail IDs belong to their immediately preceding positions query.
     lots = service._read_broker_lots(positions, actual, kwargs) if callable(
@@ -212,6 +234,13 @@ def synchronize(service, trades, positions, actual, kwargs):
             service._app_default_atr_cache=(token,atr)
     lot_map = {(code, action, lot['entry_date'], lot['ordno']): lot
         for (code, action), items in (lots or {}).items() for lot in items}
+    for identity, record in candidates.items():
+        for previous in imports_by_id.get(identity, []):
+            if previous['identity_key'] == record['key']:
+                continue
+            old = json.loads(previous['document'])
+            if lots is None or lot_map.get((old['code'], old['action'], old['entry_date'], old['ordno'])):
+                raise ReconciliationPending('券商委託短 ID 重複，舊批次未平倉證據尚未釐清，等待核對')
     service._broker_lots_snapshot, service._broker_entry_lots = lots, lot_map if lots is not None else None
     legacy_cover=any(row.get('broker_octype')=='Cover' and row.get('order_origin')!='external_order'
                      for row in service._active_orders())
@@ -224,9 +253,7 @@ def synchronize(service, trades, positions, actual, kwargs):
         if pending_command(conn, service.code, 'simulation' if service.simulation else 'production'):
             raise ReconciliationPending('先前指令結果未確認，保留原指令且不自動重送')
         for identity, record in candidates.items():
-            previous = imports.get(identity) or imports_by_key.get(record['key'])
-            if previous and previous['identity_key'] != record['key']:
-                raise ReconciliationPending('券商委託身分已變更，等待重新核對')
+            previous = imports_by_key.get(record['key'])
             row_id = previous['order_id'] if previous else None
             if previous and previous['broker_trade_id'] != identity and row_id:
                 conn.execute('UPDATE managed_orders SET entry_trade_id=? WHERE id=? AND entry_trade_id=?',
@@ -256,6 +283,10 @@ def synchronize(service, trades, positions, actual, kwargs):
                 conn.execute('INSERT INTO broker_order_identities VALUES (?,?,?,?,?,?,?)',
                     (row_id,identity,account,record['seqno'],record['entry_date'],stamp,record['ordno']))
                 audit(conn, row_id, 'app_order_adopted', stamp, broker_order=record)
+            collisions = [item for item in imports_by_id.get(identity, []) if item['identity_key'] != record['key']]
+            if collisions and (previous is None or previous['broker_trade_id'] != identity):
+                audit(conn, row_id or record['key'], 'broker_short_id_reused', stamp,
+                      broker_order=record, historical_orders=collisions, broker_operation='none')
             document = json.dumps(record, sort_keys=True, ensure_ascii=False)
             if previous is None or previous['document'] != document:
                 conn.execute('''INSERT INTO broker_external_orders VALUES (?,?,?,?,?,?,?,?)
@@ -355,11 +386,77 @@ def synchronize(service, trades, positions, actual, kwargs):
                 conn.execute('UPDATE managed_orders SET atr=?,stop_price=?,target_price=?,risk_revision=risk_revision+1,updated_at=? WHERE id=?',
                     (atr,stop,target,stamp,saved['id']))
                 audit(conn,saved['id'],'app_default_atr_ready',stamp,atr=atr,stop_price=stop,target_price=target)
+        missing_after_close = expire_missing_app_orders(
+            service, conn, trades.keys() | cache.keys(), candidates, actual, lots, lot_map, account, stamp)
         conn.commit()
+    service._app_absent_after_close = missing_after_close
     service._broker_lots_snapshot,service._broker_entry_lots = lots,lot_map if lots is not None else None
     service._broker_authority_snapshot_token = service._last_position_sync_at
     service._external_working_orders = working
     return verified
+
+
+def locally_expired(service, row, old):
+    if row['active'] or row['filled_quantity'] or old.get('filled_quantity') or old.get('order_type') != 'ROD':
+        return False
+    with db.read_session(service.db_path) as conn:
+        return expired_order_result(conn, row, mode_of(service)) is not None
+
+
+def expire_missing_app_orders(service, conn, visible_ids, candidates, actual, lots, lot_map, account, now):
+    """Close zero-fill App RODs after two distinct post-close order polls."""
+    sync_at = service._last_order_sync_at
+    if not sync_at:
+        return {}
+    sync_time = pd.Timestamp(audit_stamp(sync_at)).tz_localize(None)
+    mode, generation = mode_of(service), service._generation
+    previous = getattr(service, '_app_absent_after_close', {})
+    seen_keys = {record['key'] for record in candidates.values()}
+    missing = {}
+    rows = conn.execute("""SELECT m.*, b.document AS app_record, b.identity_key
+        FROM managed_orders m JOIN broker_external_orders b
+        ON b.order_id=m.id AND b.code=m.code AND b.simulation=m.simulation AND b.broker_trade_id=m.entry_trade_id
+        WHERE m.code=? AND m.simulation=? AND m.active=1 AND m.order_origin='external_order'
+        AND m.order_type='ROD' AND m.entry_status='Submitted' AND m.filled_quantity=0""",
+        (service.code, int(service.simulation))).fetchall()
+    for saved in rows:
+        row = dict(saved)
+        old = json.loads(row.pop('app_record'))
+        key = row.pop('identity_key')
+        if (not unfilled_rod_entry(row) or row['entry_trade_id'] in visible_ids or key in seen_keys
+                or old.get('account_key') != account or old.get('status') != 'Submitted'
+                or old.get('filled_quantity') != 0 or old.get('order_type') != 'ROD'):
+            continue
+        identity = conn.execute('SELECT * FROM broker_order_identities WHERE order_id=?', (row['id'],)).fetchone()
+        if (not identity or identity['broker_trade_id'] != row['entry_trade_id']
+                or any(not identity[k].strip(' 0') or old.get(k) != identity[k]
+                       for k in ('account_key', 'entry_date', 'seqno', 'ordno'))
+                or (old.get('code'), old.get('action'), old.get('quantity')) !=
+                   (row['contract_code'], row['action'], row['quantity'])):
+            continue
+        ordered_at = pd.Timestamp(old.get('ordered_at'))
+        if er.order_trading_day(ordered_at, service._calendar) != identity['entry_date']:
+            continue
+        session_end = er.rod_session_end(ordered_at, service._calendar)
+        lot_key = (row['contract_code'], row['action'], identity['entry_date'], identity['ordno'])
+        if (session_end is None or sync_time < session_end or lot_key in lot_map
+                or (lots is None and any(code == row['contract_code'] for code, _ in actual))):
+            continue
+        first = previous.get(key)
+        if (not first or first[:2] != (account, generation) or first[2] == sync_at
+                or pd.Timestamp(audit_stamp(first[2])).tz_localize(None) < session_end):
+            missing[key] = (account, generation, sync_at)
+            continue
+        try:
+            ordered, wave = expired_order_history(conn, row, identity, mode)
+            if ordered > session_end:
+                continue
+        except Conflict:
+            continue
+        record_expired_order(conn, row, mode, audit_stamp(now),
+                             dict(identity=dict(identity), session_end=audit_stamp(session_end),
+                                  order_queries=[audit_stamp(first[2]), audit_stamp(sync_at)]), wave=wave)
+    return missing
 
 
 def synchronize_quantities(service, conn, lot_map, account, stamp):

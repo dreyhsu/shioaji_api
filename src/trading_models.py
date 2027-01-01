@@ -79,6 +79,11 @@ class CorePositionActionIn(PositionActionIn):
     supertrend_source_time: str | None = Field(default=None,min_length=1,max_length=64)
 
 
+class SwingPositionActionIn(PositionActionIn):
+    risk_revision: int = Field(ge=0, strict=True)
+    expected_atr: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
 class ContractSubscriptionIn(BaseModel):
     contract_code: str = Field(min_length=1, max_length=24)
 
@@ -104,7 +109,8 @@ class CurveEntryIn(BaseModel):
 class ReconciliationPreviewIn(BaseModel):
     kind: Literal['order', 'curve', 'command', 'broker']
     target_id: str = Field(min_length=1, max_length=128)
-    action: Literal['cancel_condition', 'confirm_no_order', 'cancel_working', 'link_curve', 'resolve_command', 'sync', 'link_entry', 'link_exit']
+    action: Literal['cancel_condition', 'confirm_no_order', 'cancel_working', 'close_expired',
+                    'link_curve', 'resolve_command', 'sync', 'link_entry', 'link_exit']
     note: str = Field(default='', max_length=1000)
     checked_date: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
     attested: StrictBool = False
@@ -117,5 +123,10 @@ class ReconciliationPreviewIn(BaseModel):
 class ReconciliationApplyIn(BaseModel):
     proposal_id: str = Field(min_length=1, max_length=128)
     confirmed: StrictBool = False
+
+
+class ExpiredOrderCloseIn(BaseModel):
+    target_id: str = Field(min_length=1, max_length=128)
+    confirmed: StrictBool
 
 

@@ -1,5 +1,4 @@
 """Bounded, published unified-DB tick consumption for protective exits."""
-from contextlib import closing
 import json
 import math
 
@@ -31,11 +30,23 @@ def read_batch(service, contract_code, since, state, limit):
             published = conn.execute('''SELECT q.quote_at,q.price,q.instance,q.generation,h.seq
                 FROM market_latest_quotes q LEFT JOIN market_risk_tick_heads h USING(code,mode)
                 WHERE q.code=? AND q.mode=?''', (code, mode)).fetchone()
-            if (published is None or pd.Timestamp(published['quote_at']) != quote['at']
-                    or published['price'] != quote['price']
-                    or (published['instance'], published['generation']) != service._quote_sources.get(contract_code)):
+            if (published is None or
+                    (published['instance'], published['generation']) != service._quote_sources.get(contract_code)):
                 service._wake.set()
                 return None
+            if pd.Timestamp(published['quote_at']) != quote['at'] or published['price'] != quote['price']:
+                # Faster publications can overtake the earlier cycle snapshot.
+                # Rebind to the SAME read transaction as the head, never a newer
+                # standalone latest price. Recheck all live source gates.
+                service._adopt_quotes(conn.execute(
+                    'SELECT * FROM market_latest_quotes WHERE mode=?', (mode,)).fetchall())
+                quote = service._quotes.get(contract_code)
+                if (not quote or quote['at'] != pd.Timestamp(published['quote_at'])
+                        or quote['price'] != published['price']
+                        or (published['instance'], published['generation']) != service._quote_sources.get(contract_code)
+                        or service._manual_order_market_error(contract_code)):
+                    service._wake.set()
+                    return None
             # A missing head publishes no tape, rather than an unbounded prefix.
             head = published['seq'] or 0
         if exists:
@@ -152,7 +163,7 @@ def apply_contract(service, row, limit):
     previous = tuple(state[key] for key in ('tick_seq', 'hit_at', 'quote_at')) if state else None
     if not changes and next_state == previous and new_hit is None:
         return row
-    with closing(db.connect(service.db_path)) as conn, conn:
+    with db.transaction(service.db_path) as conn:
         risk_changed = int(any(key not in {'profit_lock_peak_points','profit_lock_started_at'} for key in changes))
         if changes:
             if row.get('_strategy_position'):
@@ -164,7 +175,11 @@ def apply_contract(service, row, limit):
                              (*changes.values(),risk_changed,str(now),row['id']))
         conn.execute('INSERT OR REPLACE INTO managed_profit_lock_ticks VALUES (?,?,?,?)', (row['id'], *next_state))
         if new_hit:
-            conn.execute('INSERT OR IGNORE INTO managed_tick_exit_hits VALUES (?,?,?)', (row['id'], *new_hit))
+            inserted = conn.execute('INSERT OR IGNORE INTO managed_tick_exit_hits VALUES (?,?,?)',
+                                    (row['id'], *new_hit)).rowcount
+    if new_hit and inserted and getattr(service, 'latency', None):
+        service.latency.record('exit_tick_detected', order_id=row['id'], generation=service._generation,
+                               reason=new_hit[0], hit_at=str(new_hit[1]))
     return {**row, **changes, 'risk_revision': row['risk_revision'] + risk_changed, 'updated_at': str(now)} if changes else row
 
 
@@ -233,12 +248,16 @@ def curve_signal(service, row, limit):
     next_state = cursor, last
     previous = tuple(state[key] for key in ('tick_seq', 'quote_at')) if state else None
     if next_state != previous or hit:
-        with closing(db.connect(service.db_path)) as conn, conn:
+        with db.transaction(service.db_path) as conn:
             conn.execute('INSERT OR REPLACE INTO managed_curve_exit_ticks VALUES (?,?,?)', (row['id'], *next_state))
             if hit:
-                conn.execute('INSERT OR IGNORE INTO managed_tick_exit_hits VALUES (?,?,?)', (row['id'], 'curve', hit))
+                inserted = conn.execute('INSERT OR IGNORE INTO managed_tick_exit_hits VALUES (?,?,?)',
+                                        (row['id'], 'curve', hit)).rowcount
             if values and all(value is not None for value in values):
                 conn.execute("UPDATE managed_orders SET error=NULL WHERE id=? AND error IN (?,?)", (row['id'],
                     '停利曲線或訊號行情暫不可用；曲線停利暫停，固定停損仍監控',
                     '停利曲線或已收盤 1 分 K 資料暫不可用；曲線停利暫停，固定停損仍監控'))
+        if hit and inserted and getattr(service, 'latency', None):
+            service.latency.record('exit_tick_detected', order_id=row['id'], generation=service._generation,
+                                   reason='curve', hit_at=str(hit))
     return 'curve' if hit else 'curve_unavailable' if any(value is None for value in values) else None

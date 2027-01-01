@@ -104,13 +104,18 @@ class MonitorNotifier:
         # recalled. No other notification's delivery policy changes here.
         with db.read_session(self.db_path) as conn:
             alert = conn.execute('SELECT kind,box_type,code FROM telegram_alerts WHERE id=?', (job.alert_id,)).fetchone()
-            if alert and alert['kind'] == 'custom_box_reversal':
+            if alert and alert['kind'] in {'custom_box_reversal', 'custom_box_near', 'core_entry_watch'}:
                 parts = alert['box_type'].split(':')
                 saved = conn.execute('SELECT enabled,revision,code FROM custom_notification_boxes WHERE id=?',
                                      (parts[1],)).fetchone() if len(parts) == 4 else None
-                if (not self.config.enabled('custom_box_reversal') or not saved or not saved['enabled']
+                if (not self.config.enabled(alert['kind']) or not saved or not saved['enabled']
                         or f'v{saved["revision"]}' != parts[2] or saved['code'] != alert['code']):
                     box_reason = 'box_changed_or_disabled'
+                elif alert['kind'] == 'core_entry_watch':
+                    from custom_boxes import core_tracking
+                    tracking = core_tracking(conn, parts[1])
+                    if tracking['direction'] == 'off' or tracking['direction'] != parts[3]:
+                        box_reason = 'box_changed_or_disabled'
         with self._lock:
             reason = ('stopped' if self._stop.is_set() else
                       'paused' if not self._enabled or job.epoch != self._epoch else box_reason)

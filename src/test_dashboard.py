@@ -196,6 +196,46 @@ def test_invalid_timeframe_is_rejected(client):
     assert client.get("/api/chart?timeframe=2m").status_code == 422
 
 
+def test_hourly_boxes_are_opt_in_and_keep_hourly_prices_on_smaller_charts(client):
+    default = client.get("/api/chart?timeframe=1h").json()
+    hourly = client.get("/api/chart?timeframe=1h&include_hourly_boxes=true").json()
+    minutes = client.get("/api/chart?timeframe=5m&include_hourly_boxes=true").json()
+    assert default["hourly_boxes"] == []
+    assert hourly["boxes"] == default["boxes"]
+    assert hourly["hourly_boxes"] and minutes["hourly_boxes"]
+    assert any(box["open"] for box in hourly["hourly_boxes"])
+
+    hours = {box["box_id"]: box for box in hourly["hourly_boxes"]}
+    for box in minutes["hourly_boxes"]:
+        reference = hours[box["box_id"]]
+        assert (box["top"], box["bottom"], box["open"]) == (
+            reference["top"], reference["bottom"], reference["open"],
+        )
+        assert minutes["bars"][0]["time"] <= box["left_time"] <= box["right_time"] <= minutes["bars"][-1]["time"]
+        created = pd.Timestamp(box["created_time"])
+        assert created == sb.hour_start_of(created)
+        assert not box["adjusted"]
+
+
+def test_hourly_box_creation_waits_for_hour_close(monkeypatch):
+    count = 2 * snr.DEFAULT_LOOKBACK + 1
+    bars = pd.DataFrame({
+        "timestamp": pd.date_range("2026-08-10 15:00", periods=count, freq="h"),
+        "open": 99.0, "high": 101.0, "low": 98.0, "close": 100.0,
+        "volume": [1.0] * (count - 1) + [100.0],
+    })
+    last = bars["timestamp"].iloc[-1]
+    data = {"hourly": bars, "visible": bars, "last_minute": {"minute_start": last + pd.Timedelta(minutes=59)}}
+    monkeypatch.setattr(dashboard, "_dashboard_now", lambda: last + pd.Timedelta(minutes=59))
+    assert dashboard._boxes_payload(data, hourly=True) == []
+
+    monkeypatch.setattr(dashboard, "_dashboard_now", lambda: last + pd.Timedelta(hours=1))
+    box, = dashboard._boxes_payload(data, hourly=True)
+    assert box["box_type"] == "support"
+    assert box["created_time"] == last.isoformat(sep=" ")
+    assert box["open"]
+
+
 def test_hourly_drawing_keeps_its_values_on_minute_views(client):
     bars = client.get("/api/chart?days=1").json()["bars"]
     a, b = bars[-3]["time"], bars[-2]["time"]

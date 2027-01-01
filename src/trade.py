@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import threading
+import time
 import uuid
 
 import pandas as pd
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 from typing import Literal
 
 import db
+from broker_pnl import BrokerPnlSync
 import order_reconciliation as reconciliation
 from connection_recovery import error_kind
 import market_health as mh
@@ -31,22 +33,24 @@ from latency_trace import trace_scope, order_link, link_order
 from trading import RiskConfirmation, RiskConflict, CancelNotSubmitted
 from trading_models import (OrderIn, TradeLevelsIn, TradeCurveIn, TradeCurveSelectionIn,
                             TradeRiskSettingsIn, ContractSubscriptionIn, CurveEntryIn, ExternalPositionIn,
-                            ReconciliationPreviewIn, ReconciliationApplyIn, PositionActionIn, CorePositionActionIn)
+                            ReconciliationPreviewIn, ReconciliationApplyIn, PositionActionIn, CorePositionActionIn,
+                            SwingPositionActionIn, ExpiredOrderCloseIn)
 
 COMMAND_MODELS = dict(place_order=OrderIn, arm_curve=CurveEntryIn, subscribe=ContractSubscriptionIn,
     update_levels=TradeLevelsIn, update_risk=TradeRiskSettingsIn, update_curve=TradeCurveIn,
     select_curve=TradeCurveSelectionIn, adopt_external=ExternalPositionIn,
     preview_reconciliation=ReconciliationPreviewIn, apply_reconciliation=ReconciliationApplyIn,
-    close_position=PositionActionIn, set_position_role=CorePositionActionIn)
-TARGETS = {'cancel_entry', 'update_levels', 'update_risk', 'update_curve', 'select_curve', 'close_position','set_position_role'}
+    close_expired_reconciliation=ExpiredOrderCloseIn,
+    close_position=PositionActionIn, set_position_role=CorePositionActionIn, set_position_swing=SwingPositionActionIn)
+TARGETS = {'cancel_entry', 'update_levels', 'update_risk', 'update_curve', 'select_curve', 'close_position','set_position_role','set_position_swing'}
 
 
 class Command(BaseModel):
     id: str = Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_-]+$')
     name: Literal['place_order', 'arm_curve', 'cancel_curve', 'subscribe', 'cancel_entry',
                   'update_levels', 'update_risk', 'update_curve', 'select_curve', 'adopt_external',
-                  'refresh_reconciliation', 'preview_reconciliation', 'apply_reconciliation',
-                  'close_position', 'set_position_role']
+                  'refresh_reconciliation', 'preview_reconciliation', 'apply_reconciliation', 'close_expired_reconciliation',
+                  'close_position', 'set_position_role', 'set_position_swing']
     target: str | None = Field(default=None, max_length=128)
     payload: dict = Field(default_factory=dict)
 
@@ -101,6 +105,8 @@ class TradeRuntime:
         self._accepted_mono = {}
         self._timing_lock = threading.Lock()
         self._published_order_versions = {}
+        self._last_permission_check = float('-inf')
+        self._pnl_sync = BrokerPnlSync()
         service._health = mh.HealthPublisher(service.db_path, 'trading', service.code, self.mode, clock=service._now)
         service._health.acquire()  # also excludes the legacy embedded trading owner
         try:
@@ -149,7 +155,8 @@ class TradeRuntime:
             raise HTTPException(503, '舊服務正在登出，暫停接收交易指令')
         payload = command.validated()
         document = json.dumps(dict(name=command.name, target=command.target, payload=payload), sort_keys=True)
-        with db.session(self.service.db_path) as conn:
+        # The owner initialized the ledger before accepting HTTP requests.
+        with db.transaction(self.service.db_path) as conn:
             conn.execute('BEGIN IMMEDIATE')
             existing = conn.execute('SELECT * FROM trade_commands WHERE id=?', (command.id,)).fetchone()
             if existing:
@@ -190,6 +197,8 @@ class TradeRuntime:
             return s.close_position(target, **payload)
         if command['name'] == 'set_position_role':
             return s.set_position_role(target, **payload)
+        if command['name'] == 'set_position_swing':
+            return s.set_position_swing(target, **payload)
         if command['name'].endswith('_reconciliation'):
             from latency_trace import trace_values
             return reconciliation.execute(s, command['name'], payload, trace_values()['command_id'])
@@ -275,11 +284,50 @@ class TradeRuntime:
             started=began, state=state)
 
     def step(self):
+        with db.worker_sessions(self.service.db_path):
+            self._step()
+
+    def _cycle_failure(self, error, stage):
+        s = self.service
+        kind = error_kind(error, distinguish_permission=True)
+        s._connect_error = type(error).__name__
+        if kind == 'permission' and s._api is not None and not s._recovery.pending:
+            # Require a fresh status RPC and position check on the existing session.
+            # Only expedite the first check. Repeated failures retain the retry interval.
+            now = s._monotonic()
+            if s._broker_ready and now - self._last_permission_check >= s.health_settings.accounting_retry_seconds:
+                s.last_rpc_sync = s.last_position_attempt = float('-inf')
+                self._last_permission_check = now
+            s._sync_ok = s._broker_ready = False
+            s._reconcile_required = True
+            s._connect_error = '交易作業權限錯誤，等待重新核對委託與部位'
+        elif kind in {'session', 'transport', 'authentication', 'rate_limit'}:
+            s._broker_ready = False
+            s._reconcile_required = True
+            s._recovery.fail(kind, immediate=True)
+        details = dict(stage=stage, reason=kind, error_type=type(error).__name__)
+        if isinstance(error, OSError):
+            details.update(errno=error.errno, winerror=getattr(error, 'winerror', None))
+        frame = error.__traceback__
+        while frame is not None:
+            code = frame.tb_frame.f_code
+            if Path(code.co_filename).parent == Path(__file__).parent:
+                details.update(module=Path(code.co_filename).stem, function=code.co_name, line=frame.tb_lineno)
+            frame = frame.tb_next
+        s.event('trade_cycle_failed', **details)
+        s._publish_health(state='failed', operation=None, error={'kind': kind, 'type': type(error).__name__})
+        try:
+            self.save_snapshot()
+        except Exception:
+            pass  # the heartbeat still reports the original failure
+
+    def _step(self):
         s = self.service
         if s.control and s.control.stop_requested:
             self.stop.set()
             return
         with s._lock:
+            stage = 'session_window'
             try:
                 commands_processed = False
                 window = s.window()
@@ -303,39 +351,60 @@ class TradeRuntime:
                         s._close_api()
                         window = s.window()
                     if s._api is not None:
+                        stage = 'market_update'
                         commands_processed = s.process_market_update(before_protection=self.process_commands)
                         if not s._recovery.pending and s._monotonic() - s.last_margin >= s.health_settings.margin_sync_seconds:
+                            stage = 'margin'
                             s.last_margin = s._monotonic()
                             s.margin_cache = s.margin()
                 if not commands_processed:
+                    stage = 'commands'
                     self.process_commands()
+                stage = 'reconciliation'
                 reconciliation.publish_pending(s)
-                s._publish_health(state=('scheduled_closed' if window is None else 'healthy' if s._broker_ready and not s._recovery.pending else 'degraded'),
-                    operation=None, cycle_completed_at=mh.iso(s._now()))
+                if window is not None and s._api is not None:
+                    self._pnl_sync.step(s)
+                stage = 'health'
+                state = 'healthy' if s._broker_ready and not s._recovery.pending else 'degraded'
+                if window is None:
+                    state = 'scheduled_closed'
+                s._publish_health(state=state, operation=None, cycle_completed_at=mh.iso(s._now()))
+                stage = 'snapshot'
                 self.save_snapshot()
             except Exception as error:
-                s._connect_error = type(error).__name__
-                kind = error_kind(error)
-                if kind in {'session', 'transport', 'authentication', 'rate_limit'}:
-                    s._broker_ready = False
-                    s._reconcile_required = True
-                    s._recovery.fail(kind, immediate=True)
-                s.event('trade_cycle_failed', reason=kind, error_type=type(error).__name__)
-                s._publish_health(state='failed', operation=None, error={'kind': kind, 'type': type(error).__name__})
-                try:
-                    self.save_snapshot()
-                except Exception:
-                    pass  # keep the loop alive; the health file still reports failure
+                self._cycle_failure(error, stage)
+
+    def _wait_for_cycle(self):
+        s = self.service
+        until = time.monotonic() + .5
+        if s._api is None or not s._broker_ready or not s._active_orders():
+            s._wake.wait(.5)
+            return
+        while not self.stop.is_set() and not s._wake.is_set():
+            remaining = until - time.monotonic()
+            if remaining <= 0 or s._wake.wait(min(.025, remaining)):
+                return
+            if self.stop.is_set() or (s.control and s.control.stop_requested):
+                return
+            try:
+                s.protect_new_ticks()
+            except Exception as error:
+                with s._lock:
+                    self._cycle_failure(error, 'tick_protection')
+                return
 
     def start(self):
         def run():
-            while not self.stop.is_set():
-                self.service._wake.clear()
-                try:
-                    self.step()
-                except Exception as error:
-                    print(f'trade worker failed: {type(error).__name__}', flush=True)
-                self.service._wake.wait(.5)
+            with db.worker_sessions(self.service.db_path):
+                while not self.stop.is_set():
+                    self.service._wake.clear()
+                    try:
+                        self.step()
+                        self._wait_for_cycle()
+                    except Exception as error:
+                        self.service.event('trade_cycle_failed', reason=error_kind(error),
+                                           error_type=type(error).__name__)
+                        self.service._wake.wait(.1)
         self.thread = threading.Thread(target=run, name='independent-trade', daemon=True)
         self.thread.start()
 
@@ -406,6 +475,12 @@ def create_app(service=None, *, start_loop=True, **service_options):
             for key in ('fixed_exit', 'breakeven', 'curve_exit', 'curve_entry'):
                 if key in result['status'].get('protection', {}):
                     result['status']['protection'][key] = False
+            for order in result['orders']:
+                protection = order.get('protection')
+                if protection:
+                    protection.update(status_unverified=True, broker_ready=False, fixed_stop=False,
+                        fixed_target=False, curve_exit=False, breakeven=False, profit_lock=False, box_exit=False)
+            result['status']['orders'] = result['orders']
         return result
     return app
 

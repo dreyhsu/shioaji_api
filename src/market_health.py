@@ -88,6 +88,25 @@ def load_settings(path=DEFAULT_CONFIG):
     return HealthSettings(**values)
 
 
+class CalendarCache:
+    """Process-local calendar, invalidated on edits, replacement or disappearance."""
+
+    def __init__(self):
+        self.key = self.calendar = None
+
+    def load(self, path):
+        path = Path(path)
+        try:
+            stat = path.stat()
+            key = (path, stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns)
+        except OSError:
+            key = None
+        if key is None or self.key != key or self.calendar is None or self.calendar.error:
+            self.calendar = SessionCalendar.load(path)
+            self.key = key
+        return self.calendar
+
+
 class SessionCalendar:
     """Explicit Taipei session intervals, including special closes and holidays.
 
@@ -308,7 +327,8 @@ def atomic_json(path, document):
 
 def fingerprint():
     sources = {}
-    for name in ("monitor.py", "dashboard.py", "trading.py", "shioaji_client.py", "market_health.py", "connection_recovery.py",
+    for name in ("monitor.py", "monitor_ticks.py", "tick_fetcher.py", "market_fetcher.py", "position_manager.py",
+                 "dashboard.py", "trading.py", "shioaji_client.py", "market_health.py", "connection_recovery.py",
                  "db.py", "orderbook.py", "session_bars.py", "market_clock.py", "curve_entry.py", "curve_entry_controller.py",
                  "shioaji_order_adapter.py", "place_order.py", "file_lease.py", "external_reconciliation.py",
                  "monitor_notify.py", "alert_rules.py", "latency_trace.py", "trade.py", "trade_service.py", "tick_protection.py", "broker_sync.py"):

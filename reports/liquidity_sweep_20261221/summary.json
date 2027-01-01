@@ -1,0 +1,238 @@
+{
+  "market": {
+    "code": "TMFR1",
+    "timezone": "Asia/Taipei",
+    "minute_rows": 88347,
+    "first_minute": "2026-08-26 23:59:00",
+    "last_minute": "2026-12-21 13:44:00",
+    "scorable_sessions": 153,
+    "day_sessions": 78,
+    "night_sessions": 75,
+    "session_status": {
+      "unknown_minutes": 3,
+      "scorable": 153
+    }
+  },
+  "rules": {
+    "atr_length": 14,
+    "decline_bars": 20,
+    "decline_atr": 3.0,
+    "prior_low_bars": 40,
+    "sweep_atr_min": 0.1,
+    "sweep_atr_max": 0.8,
+    "volume_bars": 20,
+    "volume_multiple": 1.5,
+    "support_bars": 40,
+    "support_distance_atr": 0.5,
+    "pivot_side_bars": 2,
+    "reclaim_bars": 3,
+    "breakout_minutes": 60,
+    "retest_minutes": 30,
+    "retest_distance_atr": 0.2,
+    "retest_volume_ratio": 0.7,
+    "entry_buffer": 1,
+    "stop_buffer_atr": 0.2,
+    "entry_minutes": 15,
+    "max_hold_minutes": 120,
+    "flat_minutes": 5,
+    "targets_r": [
+      2,
+      3
+    ],
+    "point_value": 10,
+    "slippage": 2,
+    "commission": 20,
+    "tax_rate": 2e-05
+  },
+  "results": {
+    "all": {
+      "funnel": {
+        "closed_15m": 5760,
+        "passed_warmup": 5670,
+        "passed_decline": 2247,
+        "passed_sweep": 515,
+        "passed_depth": 324,
+        "passed_volume": 134,
+        "passed_support": 64,
+        "passed_pivot": 64,
+        "activated": 55,
+        "reclaimed": 45,
+        "broke_structure": 4,
+        "first_retest": 3,
+        "setups": 0
+      },
+      "screen_outcomes": {
+        "warmup": 90,
+        "sweep": 1732,
+        "decline": 3423,
+        "depth": 191,
+        "eligible": 64,
+        "volume": 190,
+        "support": 70
+      },
+      "pattern_outcomes": {
+        "reclaim_expired": 10,
+        "pattern_in_progress": 9,
+        "breakout_expired": 17,
+        "new_sweep_low": 22,
+        "retest_expired": 1,
+        "session_end": 2,
+        "retest_volume_too_high": 3
+      },
+      "runs": {
+        "2": {
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_ntd": 0.0,
+          "net_points": 0.0,
+          "avg_net_r": null,
+          "profit_factor": null,
+          "max_closed_drawdown_ntd": 0.0,
+          "exits": {},
+          "orders": {}
+        },
+        "3": {
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_ntd": 0.0,
+          "net_points": 0.0,
+          "avg_net_r": null,
+          "profit_factor": null,
+          "max_closed_drawdown_ntd": 0.0,
+          "exits": {},
+          "orders": {}
+        }
+      }
+    },
+    "day": {
+      "funnel": {
+        "closed_15m": 1560,
+        "passed_warmup": 1500,
+        "passed_decline": 743,
+        "passed_sweep": 226,
+        "passed_depth": 129,
+        "passed_volume": 65,
+        "passed_support": 25,
+        "passed_pivot": 25,
+        "activated": 22,
+        "reclaimed": 17,
+        "broke_structure": 0,
+        "first_retest": 0,
+        "setups": 0
+      },
+      "screen_outcomes": {
+        "warmup": 60,
+        "sweep": 517,
+        "decline": 757,
+        "depth": 97,
+        "support": 40,
+        "volume": 64,
+        "eligible": 25
+      },
+      "pattern_outcomes": {
+        "new_sweep_low": 11,
+        "breakout_expired": 5,
+        "pattern_in_progress": 3,
+        "session_end": 1,
+        "reclaim_expired": 5
+      },
+      "runs": {
+        "2": {
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_ntd": 0.0,
+          "net_points": 0.0,
+          "avg_net_r": null,
+          "profit_factor": null,
+          "max_closed_drawdown_ntd": 0.0,
+          "exits": {},
+          "orders": {}
+        },
+        "3": {
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_ntd": 0.0,
+          "net_points": 0.0,
+          "avg_net_r": null,
+          "profit_factor": null,
+          "max_closed_drawdown_ntd": 0.0,
+          "exits": {},
+          "orders": {}
+        }
+      }
+    },
+    "night": {
+      "funnel": {
+        "closed_15m": 4200,
+        "passed_warmup": 4170,
+        "passed_decline": 1504,
+        "passed_sweep": 289,
+        "passed_depth": 195,
+        "passed_volume": 69,
+        "passed_support": 39,
+        "passed_pivot": 39,
+        "activated": 33,
+        "reclaimed": 28,
+        "broke_structure": 4,
+        "first_retest": 3,
+        "setups": 0
+      },
+      "screen_outcomes": {
+        "sweep": 1215,
+        "decline": 2666,
+        "depth": 94,
+        "eligible": 39,
+        "volume": 126,
+        "warmup": 30,
+        "support": 30
+      },
+      "pattern_outcomes": {
+        "reclaim_expired": 5,
+        "pattern_in_progress": 6,
+        "breakout_expired": 12,
+        "retest_expired": 1,
+        "session_end": 1,
+        "new_sweep_low": 11,
+        "retest_volume_too_high": 3
+      },
+      "runs": {
+        "2": {
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_ntd": 0.0,
+          "net_points": 0.0,
+          "avg_net_r": null,
+          "profit_factor": null,
+          "max_closed_drawdown_ntd": 0.0,
+          "exits": {},
+          "orders": {}
+        },
+        "3": {
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_ntd": 0.0,
+          "net_points": 0.0,
+          "avg_net_r": null,
+          "profit_factor": null,
+          "max_closed_drawdown_ntd": 0.0,
+          "exits": {},
+          "orders": {}
+        }
+      }
+    }
+  },
+  "input_csv_sha256": "c032b2ed570c1ac5c0fbcc27c934f4c3667335dde81b0cb803925ec2ee9469ff",
+  "calendar_sha256": "ca13c73e56ec702eb68f8ea7ddc7cc355b9925a5b14f6df5157bd3cf5392a774"
+}

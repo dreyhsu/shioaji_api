@@ -38,6 +38,39 @@ def trading_day(stamp, calendar):
     return None
 
 
+def order_trading_day(stamp, calendar):
+    """Date broker orders, including verified TMF/MXF pre-opening acceptance.
+
+    Order acceptance starts at 08:30/14:50 for the 08:45/15:00 sessions:
+    https://www.taifex.com.tw/cht/4/oamIntroduction
+    Keep this separate from fill dating and all market-data/trading gates.
+    """
+    stamp = pd.Timestamp(stamp)
+    if stamp.tzinfo is not None:
+        stamp = stamp.tz_convert('Asia/Taipei').tz_localize(None)
+    day = trading_day(stamp, calendar)
+    if day is not None:
+        return day
+    if pd.isna(stamp) or not calendar.covered(stamp):
+        return None
+    for start, _ in calendar.sessions:
+        opening = (start.hour, start.minute, start.second)
+        minutes = {(8, 45, 0): 15, (15, 0, 0): 10}.get(opening)
+        if minutes is not None and start - pd.Timedelta(minutes=minutes) <= stamp < start:
+            return trading_day(start, calendar)
+    return None
+
+
+def rod_session_end(ordered_at, calendar):
+    """Look up the close of the order's own verified trading session."""
+    if order_trading_day(ordered_at, calendar) is None:
+        return None
+    ordered_at = pd.Timestamp(ordered_at)
+    if ordered_at.tzinfo is not None:
+        ordered_at = ordered_at.tz_convert('Asia/Taipei').tz_localize(None)
+    return next((end for _, end in calendar.sessions if ordered_at < end), None)
+
+
 def entry_fingerprint(fills, calendar):
     if not fills:
         return None
@@ -81,7 +114,8 @@ def normalize_detail(item, aliases):
     return record
 
 
-def plan_external_closes(rows, history, fills, identities, details, actual, account, calendar, used=(), *, entry_lots=None):
+def plan_external_closes(rows, history, fills, identities, details, actual, account, calendar, used=(), *,
+                         entry_lots=None, backfill_only=False):
     """Require a complete unique original entry and a reconciled whole portfolio.
 
     Legacy rows without a saved order number require an exact, unique per-price entry
@@ -105,7 +139,15 @@ def plan_external_closes(rows, history, fills, identities, details, actual, acco
             broker_lot = entry_lots.get((*pair, identity['entry_date'], identity['ordno']), {'quantity': 0, 'details': []})
         reducing = (broker_lot['quantity'] < int(row['filled_quantity']) - int(row['exit_filled_quantity'])
                     if broker_lot is not None else actual.get(pair, 0) < baseline.get(pair, 0))
-        if (not row['active'] or not reducing or row.get('broker_octype') == 'Cover'
+        if backfill_only:
+            # Only enrich a confirmed flat lot. Never reconstruct an open lot
+            # or infer a smaller cumulative exit from an incomplete report.
+            if (row['active'] or external_quantity != int(row['filled_quantity'])
+                    or row.get('exit_trade_id') or actual.get(pair, 0)):
+                continue
+        elif not row['active'] or not reducing:
+            continue
+        if (row.get('broker_octype') == 'Cover'
                 or int(row['filled_quantity']) <= 0 or row['entry_status'] not in TERMINAL
                 or int(row['exit_filled_quantity']) != external_quantity
                 or row.get('exit_trade_id') and row.get('exit_status') not in {'Failed', 'Rejected', 'Cancelled'}
@@ -152,7 +194,10 @@ def plan_external_closes(rows, history, fills, identities, details, actual, acco
             continue
         evidence_key, records = matches[0]
         quantity = sum(record['quantity'] for record in records)
-        if not external_quantity < quantity <= int(row['filled_quantity']):
+        if backfill_only:
+            if quantity != external_quantity:
+                continue
+        elif not external_quantity < quantity <= int(row['filled_quantity']):
             continue
         average = sum(record['quantity'] * record['cover_price'] for record in records) / quantity
         full = quantity == int(row['filled_quantity'])
@@ -162,6 +207,8 @@ def plan_external_closes(rows, history, fills, identities, details, actual, acco
             trigger_reason='external_close' if full else None, error=None)
         if full:
             changes.update(auto_exit=0, breakeven_enabled=0, profit_lock_enabled=0, curve_armed=0)
+        if backfill_only:
+            changes = dict(avg_exit_price=average)
         repairs.append(dict(before=dict(row), changes=changes, evidence_key=evidence_key,
             account_key=account, match_method='entry_seqno' if identity else 'unique_entry_fills', details=records))
         planned[row['id']].update(changes)

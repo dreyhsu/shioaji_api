@@ -1,0 +1,1 @@
+session,kind,sweep_at,reclaim_at,breakout_at,setup_at,trigger,stop,target_r,entry_at,entry_precision,raw_entry,entry_price,exit_at,exit_precision,exit_reason,raw_exit,exit_price,target,risk_points,commission_ntd,tax_ntd,slippage_ntd,net_ntd,net_points,net_r

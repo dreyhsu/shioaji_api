@@ -70,7 +70,9 @@
     },true);
     element.addEventListener('pointerup',click,true);
     document.addEventListener('keydown',event => {
-      if (drawing && event.key === 'Escape') { event.preventDefault(); cancel(); }
+      if (drawing && event.key === 'Escape' && window.DashboardChartTabs?.tradingVisible() !== false) {
+        event.preventDefault(); cancel();
+      }
     });
     return {
       setOrder(next) { if (drawing && next?.id !== order?.id) cancel(); order=next; update(); },

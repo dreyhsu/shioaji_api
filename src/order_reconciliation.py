@@ -94,7 +94,7 @@ def pending_command(conn, code, mode):
         WHERE r.code=c.code AND r.mode=c.mode AND r.kind='command' AND r.target_id=c.id)''' if exists(conn, 'trade_reconciliation_resolutions') else ''
     return conn.execute(f"""SELECT c.id FROM trade_commands c WHERE c.code=? AND c.mode=? AND c.state='unknown'
         AND COALESCE(CASE WHEN json_valid(c.request) THEN json_extract(c.request,'$.name') END,'')
-            NOT IN ('refresh_reconciliation','preview_reconciliation') {clause} LIMIT 1""",
+            NOT IN ('refresh_reconciliation','preview_reconciliation','close_expired_reconciliation') {clause} LIMIT 1""",
                         (code, mode)).fetchone()
 
 
@@ -135,7 +135,7 @@ def describe_trade(service, trade):
         cancel_quantity=cancelled, working_quantity=0 if state in TERMINAL else quantity-filled-cancelled,
         price=price, price_type=text(value(order, 'price_type')), order_type=text(value(order, 'order_type')),
         broker_status=state, seqno=str(value(order, 'seqno', '') or ''), ordno=str(value(order, 'ordno', '') or ''),
-        ordered_at=at, entry_date=er.trading_day(raw_at, service._calendar) if raw_at else None,
+        ordered_at=at, entry_date=er.order_trading_day(raw_at, service._calendar) if raw_at else None,
         fills=fills, fill_evidence_complete=sum(item[3] for item in fills) == filled)
 
 
@@ -212,8 +212,11 @@ def _target(conn, code, mode, kind, target_id):
         raise Conflict('委託編號跨帳戶重複，須先核對帳戶與完整書號')
     row=matches[0] if matches else None
     if row is None and kind=='broker':
-        old=conn.execute('SELECT * FROM broker_external_orders WHERE code=? AND simulation=? AND broker_trade_id=?',
-                         (code,int(mode!='production'),target_id)).fetchone()
+        history=conn.execute('SELECT * FROM broker_external_orders WHERE code=? AND simulation=? AND broker_trade_id=? LIMIT 2',
+                             (code,int(mode!='production'),target_id)).fetchall()
+        if len(history)>1:
+            raise Conflict('委託短 ID 跨交易日重複，請從管理單查看完整身分與稽核紀錄')
+        old=history[0] if history else None
         if old:
             original=json.loads(old['document'])
             original.update(contract_code=original.get('code'),broker_trade_id=old['broker_trade_id'],broker_status=original.get('status'))
@@ -313,6 +316,129 @@ def _evidence(service, payload):
                     broker=batch['document'], related=related)
 
 
+def unfilled_rod_entry(row):
+    return (row['active'] == 1 and row['order_type'] == 'ROD' and row['entry_status'] == 'Submitted'
+            and row['order_origin'] in {'external_order', 'dashboard'}
+            and row['broker_octype'] in {'New', 'NewPosition', 'Auto', 'DayTrade'}
+            and row['quantity'] > 0 and row['action'] in {'Buy', 'Sell'}
+            and row['filled_quantity'] == row['exit_filled_quantity'] == row['external_exit_quantity'] == 0
+            and row['avg_fill_price'] is None and row['avg_exit_price'] is None
+            and not any(row[k] for k in ('exit_trade_id', 'exit_status', 'triggered_at', 'reconciled_order_id')))
+
+
+def expired_order_history(conn, row, identity, mode):
+    """Return the latest original order time, rejecting any saved fill or claim."""
+    oid, code = row['id'], row['code']
+    if conn.execute('''SELECT 1 FROM pnl_fills WHERE order_id=?
+            UNION ALL SELECT 1 FROM core_allocations WHERE order_id=? OR core_id=?
+            UNION ALL SELECT 1 FROM position_exit_attempts WHERE position_id=? LIMIT 1''', (oid,)*4).fetchone():
+        raise Conflict('這筆委託已有成交、策略承接或平倉紀錄')
+    wave = empty_expiry_wave(conn, row)
+
+    observations = conn.execute('''SELECT document FROM broker_order_observations
+        WHERE code=? AND mode=? AND broker_trade_id=?
+        UNION ALL SELECT document FROM broker_order_observation_history
+        WHERE code=? AND mode=? AND broker_trade_id=?
+        UNION ALL SELECT document FROM broker_external_orders WHERE order_id=?''',
+        (code, mode, row['entry_trade_id'], code, mode, row['entry_trade_id'], oid))
+    # A cached short ID can be reused. Ignore records positively identified
+    # as another order, while still checking fills on older incomplete records.
+    ordered = datetime.fromisoformat(stamp(row['created_at'])).replace(tzinfo=None)
+    for observation in observations:
+        record = json.loads(observation[0])
+        if identity and any(record.get(key) and record[key] != identity[key]
+                            for key in ('account_key', 'entry_date', 'seqno', 'ordno')):
+            continue
+        status = record.get('broker_status', record.get('status'))
+        if (status in {'PartFilled', 'Filled'} or record.get('filled_quantity')
+                or record.get('fills') or record.get('average_fill_price')):
+            raise Conflict('券商紀錄顯示這筆委託已有成交')
+        if record.get('ordered_at'):
+            ordered = max(ordered, datetime.fromisoformat(stamp(record['ordered_at'])).replace(tzinfo=None))
+
+    return ordered, wave
+
+
+def empty_expiry_wave(conn, row):
+    """A companion wave may exist before its source order has a fill."""
+    stored = conn.execute('SELECT * FROM core_positions WHERE origin_order_id=?', (row['id'],)).fetchone()
+    if stored is None:
+        return None
+    wave = json.loads(stored['document'])
+    if (stored['id'] != row['id'] or wave.get('id') != row['id'] or wave.get('origin_order_id') != row['id']
+            or (stored['code'], stored['simulation']) != (row['code'], row['simulation'])
+            or wave.get('position_role') != 'swing' or not unfilled_rod_entry(wave)
+            or wave.get('source_filled_seen') != 0 or wave.get('allocation_version') != 0
+            or any(wave[k] != row[k] for k in ('contract_code', 'action', 'quantity', 'entry_trade_id'))):
+        raise Conflict('這筆委託已有策略承接、部位或歷史成交')
+    return wave
+
+
+def record_expired_order(conn, row, mode, now, evidence, *, wave=None, command_id=None, payload=None):
+    conn.execute('''UPDATE managed_orders SET active=0, risk_revision=risk_revision+1,
+                    updated_at=? WHERE id=?''', (now, row['id']))
+    after = _target(conn, row['code'], mode, 'order', row['id'])
+    event_id = uuid.uuid4().hex
+    result = dict(event_id=event_id, action='close_expired', state='succeeded',
+                  effect='過期掛單已結案，歷史紀錄已保留。', after=after, broker_operation_attempted=False)
+    audit = dict(before={k:v for k,v in row.items() if k != 'error'}, payload=payload, result=result, evidence=evidence,
+                 confirmation_source='user_confirmation' if command_id else 'rod_session_expiry')
+    if wave is not None:
+        from position_manager import save_core
+        closed_wave = dict(wave, active=0, entry_expired_at=now, updated_at=now, risk_revision=wave['risk_revision']+1)
+        save_core(conn, closed_wave)
+        audit['wave'] = dict(before_active=wave['active'], after_active=closed_wave['active'],
+                             position_id=wave['id'], remaining_quantity=0)
+    conn.execute('INSERT INTO trade_reconciliation_events VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                 (event_id, command_id or event_id, row['code'], mode, 'order', row['id'], 'close_expired',
+                  now, now, 'succeeded', dumps(audit)))
+    return result
+
+
+def expired_order_result(conn, row, mode):
+    if row['active'] or row['filled_quantity']:
+        return None
+    event = conn.execute("""SELECT document FROM trade_reconciliation_events
+        WHERE code=? AND mode=? AND kind='order' AND target_id=? AND action='close_expired'
+        AND state='succeeded' ORDER BY rowid DESC LIMIT 1""", (row['code'], mode, row['id'])).fetchone()
+    return json.loads(event['document'])['result'] if event else None
+
+
+def close_expired(service, payload, command_id):
+    """Record the user's local close of a resting ROD entry."""
+    if payload.get('confirmed') is not True:
+        raise Conflict('請確認這筆掛單已過期且未成交')
+    code, mode = service.code, mode_of(service)
+    oid = payload['target_id']
+    with write_connection(service.db_path) as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        row = _target(conn, code, mode, 'order', oid)
+        existing = expired_order_result(conn, row, mode)
+        if existing is not None:
+            return existing
+        if not unfilled_rod_entry(row) or not row['entry_trade_id'] or row['entry_trade_id'].startswith('unresolved:'):
+            raise Conflict('僅可結案尚未成交、無部位或出場流程的 ROD 進場掛單')
+        identity = conn.execute('SELECT * FROM broker_order_identities WHERE order_id=?', (oid,)).fetchone()
+        ordered, wave = expired_order_history(conn, row, identity, mode)
+        now = stamp(service._now())
+        local_now = datetime.fromisoformat(now).replace(tzinfo=None)
+        session_end = er.rod_session_end(ordered, service._calendar)
+        # Allow manual confirmation for old records outside calendar coverage.
+        if local_now < (session_end or ordered + timedelta(days=1)):
+            raise Conflict('這筆 ROD 掛單可能仍在有效時段，請等當盤結束')
+        evidence = dict(identity=dict(identity) if identity else None,
+                        session_end=stamp(session_end) if session_end is not None else None)
+        result = record_expired_order(conn, row, mode, now, evidence, wave=wave, command_id=command_id, payload=payload)
+        # Commit the outcome with the local change so the same ID can return
+        # the saved result even if the worker stops before publishing a snapshot.
+        conn.execute("""UPDATE trade_commands SET state='succeeded', result=?, http_status=200, updated_at=?
+                        WHERE id=? AND code=? AND mode=? AND state='processing'""",
+                     (dumps(result), now, command_id, code, mode))
+        conn.commit()
+    service._reconcile_required = True
+    return result
+
+
 def _validate_action(service, payload, evidence):
     kind, action, row = payload['kind'], payload['action'], evidence['target']
     broker = evidence['broker']
@@ -374,6 +500,19 @@ def _validate_action(service, payload, evidence):
         candidate = next((r for r in broker['orders'] if r['broker_trade_id'] == broker_id), None)
         if not candidate or candidate['working_quantity'] <= 0 or not candidate['seqno'] or not candidate['ordno']:
             raise Conflict('沒有可唯一辨識的未成交餘量，請重新核對')
+        if kind == 'order':
+            identities = evidence.get('identities', [])
+            if (len(identities) != 1
+                    or any(candidate.get(key) != identities[0].get(key)
+                           for key in ('account_key', 'seqno', 'ordno', 'entry_date'))
+                    or candidate['contract_code'] != row['contract_code']
+                    or candidate['action'] != row['action'] or candidate['quantity'] != row['quantity']):
+                raise Conflict('券商委託與原單完整身分不符，不能僅憑短 ID 撤單')
+        else:
+            original = json.loads(row['document'])
+            if any(candidate.get(key) != original.get(key) for key in
+                   ('account_key', 'contract_code', 'action', 'entry_date', 'seqno', 'ordno', 'quantity')):
+                raise Conflict('券商委託完整身分已變更，請重新核對後再撤單')
         if kind == 'order' and (row.get('exit_trade_id') or row.get('exit_status') in UNCERTAIN):
             raise Conflict('此部位已有出場流程，請先同步與核對')
     elif action == 'link_curve':
@@ -468,6 +607,8 @@ def _validate_action(service, payload, evidence):
 
 
 def preview(service, payload):
+    if payload['action'] == 'close_expired':
+        raise Conflict('請重新整理頁面，再直接確認過期掛單結案')
     local_only=payload['action']=='cancel_condition'
     if not local_only:
         _assert_session(service)
@@ -516,6 +657,8 @@ def apply(service, payload, command_id):
     if saved['applied_command_id']:
         raise Conflict('此預覽已執行，請查詢原指令結果')
     proposal = json.loads(saved['document'])
+    if proposal['payload']['action'] == 'close_expired':
+        raise Conflict('請重新整理頁面，再直接確認過期掛單結案')
     local_only=proposal['payload']['action']=='cancel_condition'
     if not local_only:
         _assert_session(service)
@@ -620,6 +763,8 @@ def apply(service, payload, command_id):
 
 
 def execute(service, name, payload, command_id):
+    if name == 'close_expired_reconciliation':
+        return close_expired(service, payload, command_id)
     if name == 'refresh_reconciliation':
         result = refresh(service)
         service._inspection_verified_at = stamp(service._now())
@@ -646,7 +791,11 @@ def _records_sql(conn):
         CASE WHEN m.broker_octype='Cover' THEN 'exit' ELSE 'entry' END phase,
         m.entry_status broker_status,CAST(m.active=0 AS INTEGER) closed,
         CAST(m.active=1 AND (m.entry_status IN ('unknown','submitting') OR m.exit_status IN ('unknown','submitting','cancelling_entry','waiting_entry_cancel')) AS INTEGER) blocked,
-        m.entry_status local_status,{document} document,
+        CASE WHEN m.active=0 AND m.filled_quantity=0 AND EXISTS (
+            SELECT 1 FROM trade_reconciliation_events e WHERE e.code=m.code
+            AND e.mode=CASE WHEN m.simulation=1 THEN 'simulation' ELSE 'production' END
+            AND e.kind='order' AND e.target_id=m.id AND e.action='close_expired' AND e.state='succeeded')
+            THEN 'close_expired' ELSE m.entry_status END local_status,{document} document,
         m.id||' '||m.entry_trade_id||' '||COALESCE(m.exit_trade_id,'')||' '||COALESCE(b.seqno,'')||' '||COALESCE(b.ordno,'') search
         FROM managed_orders m LEFT JOIN broker_order_identities b ON b.order_id=m.id''',
         '''SELECT 'curve',CAST(e.id AS TEXT),e.code,CASE WHEN e.simulation=1 THEN 'simulation' ELSE 'production' END,
@@ -799,10 +948,15 @@ def detail(path, code, mode, kind, target_id):
                                (code,mode,kind,str(target_id))).fetchone()
         if kind in {'order','broker'}:
             bid=row.get('entry_trade_id') if kind=='order' else row.get('broker_trade_id')
-            observed=conn.execute('SELECT document FROM broker_order_observations WHERE code=? AND mode=? AND broker_trade_id=?',
+            observed=conn.execute('SELECT document,batch_id FROM broker_order_observations WHERE code=? AND mode=? AND broker_trade_id=?',
                                  (code,mode,bid)).fetchone()
-            if observed and json.loads(observed[0])['working_quantity']>0:
-                actions.append('cancel_working')
+            if observed and json.loads(observed[0])['working_quantity']>0 and (kind=='broker' or row['active']):
+                latest = conn.execute('''SELECT id FROM broker_observation_batches
+                    WHERE code=? AND mode=? ORDER BY rowid DESC LIMIT 1''', (code, mode)).fetchone()
+                if latest and observed['batch_id'] == latest['id']:
+                    actions.append('cancel_working')
+        if kind == 'order' and unfilled_rod_entry(row):
+            actions.append('close_expired')
         # Explicit local errors are shown as classifications; never return an
         # arbitrary old exception string or opaque broker response to the UI.
         row.pop('error',None)
@@ -821,10 +975,12 @@ def overview(path, code, mode, status=None):
     blockers=[]
     for item in records['items']:
         is_wait=item['kind']=='curve' and item['local_status']=='armed'
-        read_only=item['kind']=='command' and item['document'].get('name') in {'refresh_reconciliation','preview_reconciliation'}
+        command_name = item['document'].get('name') if item['kind'] == 'command' else None
+        read_only = command_name in {'refresh_reconciliation', 'preview_reconciliation'}
+        local_close = command_name == 'close_expired_reconciliation'
         blockers.append(dict(id=item['kind']+':'+item['id'],kind=item['kind'],target_id=item['id'],
-            reason='查詢／預覽結果待確認，不會單獨停用送單' if read_only else '已有等待中的進場條件' if is_wait else '原執行結果待核對',
-            scope=[] if read_only else ['curve_entry'] if item['kind']=='curve' else ['manual_entry','curve_entry'] if item['kind']=='command' else ['manual_entry','curve_entry','protection'],
+            reason='本機結案結果待確認' if local_close else '查詢／預覽結果待確認，不會單獨停用送單' if read_only else '已有等待中的進場條件' if is_wait else '原執行結果待核對',
+            scope=[] if read_only or local_close else ['curve_entry'] if item['kind']=='curve' else ['manual_entry','curve_entry'] if item['kind']=='command' else ['manual_entry','curve_entry','protection'],
             state=item['local_status']))
     issues=[]
     def issue(key,reason,scope):issues.append(dict(id='service:'+key,reason=reason,scope=scope))

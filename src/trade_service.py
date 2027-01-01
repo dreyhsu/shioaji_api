@@ -50,7 +50,7 @@ def _accounting_trade_versions(trades):
             *(_enum_text(_value(order, field)) for field in
               ('action', 'octype', 'quantity', 'price', 'seqno', 'ordno')),
             *(_enum_text(_value(status, field)) for field in
-              ('status', 'status_code', 'deal_quantity', 'cancel_quantity', 'modified_price', 'order_quantity')),
+              ('status', 'status_code', 'deal_quantity', 'cancel_quantity', 'modified_price', 'order_quantity', 'order_datetime')),
             *(_enum_text(value) for value in _fill_summary(trade, confirmed_price_only=True)), fills))
     return tuple(sorted(versions))
 
@@ -88,6 +88,8 @@ class OrderSession:
         self._check()
         contract = args[0] if args else kwargs.get('contract')
         order = args[1] if len(args) > 1 else kwargs.get('order')
+        if _enum_text(_value(order, 'octype')) != 'Cover':
+            self.service._validate_entry_contract(contract)
         self.service.load_quotes()
         signal_code = getattr(self.service, '_exit_signal_quote_code', None) if _enum_text(
             _value(order, 'octype')) == 'Cover' else getattr(self.service, '_entry_signal_quote_code', None)
@@ -254,6 +256,7 @@ class IndependentTradingService(TradingService):
         super().__init__(*args, **kwargs)
         self.control = None
         self.fetcher_settings = fetcher_settings or FetcherSettings.load()
+        self._window_calendar = mh.CalendarCache()
         self.schedule = SessionSchedule(self.fetcher_settings)
         self.session_started_at = None
         self.logout_unconfirmed = False
@@ -278,6 +281,11 @@ class IndependentTradingService(TradingService):
         self._report_repair_needed = False
         self._observed_trade_states = {}
         self._profit_lock_backlog = {}
+        self._last_fast_token = None
+        self._protection_revision = None
+        self._health_write_error = None
+        self._last_health_error_log = float('-inf')
+        self._audit_error = None
         self.last_margin = float('-inf')
         self.bar_codes = {}
         self.curve_entry = ClosedMinuteEntry(self)
@@ -292,25 +300,47 @@ class IndependentTradingService(TradingService):
         if self.control is not None:
             self.control.session(event)
 
+    def _publish_health(self, **changes):
+        # A locked output file is independent of the broker and input feeds.
+        # Leave the last on-disk heartbeat to expire and retry on the next cycle.
+        if changes.get('state') == 'healthy':
+            changes.setdefault('error', None)
+        try:
+            super()._publish_health(audit_error=self._audit_error, **changes)
+        except OSError as error:
+            previous = self._health_write_error or {}
+            self._health_write_error = dict(error_type=type(error).__name__, errno=error.errno,
+                winerror=getattr(error, 'winerror', None), failures=previous.get('failures', 0) + 1)
+            now = self._monotonic()
+            if now - self._last_health_error_log >= 60:
+                self._last_health_error_log = now
+                self.event('health_write_failed', **self._health_write_error)
+            return
+        if self._health_write_error:
+            self.event('health_write_recovered', failures=self._health_write_error['failures'])
+            self._health_write_error = None
+            self._last_health_error_log = float('-inf')
+
     def event(self, event, **details):
-        path = self.db_path.resolve().parent / 'logs' / 'trade_events.jsonl'
         record = dict(id=uuid.uuid4().hex, timestamp=mh.iso(self._now()), timezone='Asia/Taipei',
                       role='trade', mode='simulation' if self.simulation else 'production',
                       codes=[self.code], instance=self._health.document['instance'] if self._health else None,
                       generation=self._generation, event=event)
         record.update(details)
         try:
+            path = self.db_path.resolve().parent / 'logs' / 'trade_events.jsonl'
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open('a', encoding='utf-8') as output:
                 output.write(json.dumps(record, ensure_ascii=False) + '\n')
                 output.flush()
                 os.fsync(output.fileno())
+            self._audit_error = None
         except OSError as error:
-            self._connect_error = f'稽核寫入失敗：{type(error).__name__}'
+            self._audit_error = type(error).__name__
 
     def window(self):
         if not self._calendar_injected:
-            self._calendar = mh.SessionCalendar.load(self.fetcher_settings.calendar_path)
+            self._calendar = self._window_calendar.load(self.fetcher_settings.calendar_path)
         return self.schedule.window(self._now(), self._calendar)
 
     def ensure_connected(self):
@@ -412,6 +442,9 @@ class IndependentTradingService(TradingService):
         with db.read_session(self.db_path) as conn:
             exists = conn.execute("SELECT 1 FROM sqlite_master WHERE name='market_latest_quotes'").fetchone()
             rows = conn.execute('SELECT * FROM market_latest_quotes WHERE mode=?', (mode,)).fetchall() if exists else []
+        self._adopt_quotes(rows)
+
+    def _adopt_quotes(self, rows):
         self._quotes.clear()
         self._quote_received.clear()
         self._quote_sources = {}
@@ -450,6 +483,10 @@ class IndependentTradingService(TradingService):
             self._recovery.fail('session_down', immediate=True)
             self._connect_error = ('session_down；等待交易連線恢復' if self.health_settings.trading_reconnect_enabled
                                    else 'session_down；自動重連已停用，請人工核對後重啟')
+        elif (self._recovery.pending and not self.health_settings.trading_reconnect_enabled
+              and '自動重連已停用' not in (self._connect_error or '')):
+            # A 401 can fail the status RPC without any SDK session-down callback.
+            self._connect_error = f"{self._connect_error or '交易連線中斷'}；自動重連已停用，請人工核對後重啟"
         if self._recovery.due and self.health_settings.trading_reconnect_enabled:
             self._recovery.attempted()
             self._close_api()
@@ -507,6 +544,11 @@ class IndependentTradingService(TradingService):
             self._broker_ready = False
         if self._monotonic() - self.last_position_attempt >= self.health_settings.position_sync_seconds:
             self._reconcile_required = True
+        # Confirm a missing post-close App order on the next distinct broker
+        # poll, subject to the existing accounting retry interval.
+        if any(first_poll != self._last_order_sync_at
+               for _, _, first_poll in getattr(self, '_app_absent_after_close', {}).values()):
+            self._reconcile_required = True
         observed = {}
         for row in rows:
             for phase, key in (('entry', 'entry_trade_id'), ('exit', 'exit_trade_id')):
@@ -541,7 +583,12 @@ class IndependentTradingService(TradingService):
             return  # keep the failed/uncertain gate closed without a hot retry loop
         self.last_position_attempt = self._monotonic()
         self._accounting_change_pending = False
-        return super()._reconcile_broker(trades)
+        super()._reconcile_broker(trades)
+        if not self._broker_ready:
+            diagnostic = self._reconcile_diagnostic or {}
+            self.latency.record('broker_reconciliation_blocked', generation=self._generation,
+                phase=diagnostic.get('stage'), error_type=diagnostic.get('error_type'),
+                reason=self._reconcile_error)
 
     def _synchronize_broker_authority(self, trades, positions, actual, kwargs):
         from broker_sync import synchronize
@@ -559,8 +606,8 @@ class IndependentTradingService(TradingService):
             # while all reported order fills remain in broker_external_orders.
             if entry is not None:
                 with db.read_session(self.db_path) as conn:
-                    saved=conn.execute('SELECT document FROM broker_external_orders WHERE broker_trade_id=?',
-                        (row['entry_trade_id'],)).fetchone()
+                    saved=conn.execute('SELECT document FROM broker_external_orders WHERE order_id=?',
+                        (row['id'],)).fetchone()
                 document=json.loads(saved['document']) if saved else {}
                 order,status=entry.order,entry.status
                 if any(document.get(key)!=current for key,current in (
@@ -762,10 +809,16 @@ class IndependentTradingService(TradingService):
             fetcher_db = Path(monitor['fetcher_db']).resolve()
             tick = mh.read_health(fetcher_db.parent / '.health' / fetcher_db.name / 'tick-fetcher.json')
             if (tick['db_path'] != str(fetcher_db) or tick['mode'] != mode or code not in tick['codes']
-                    or tick['state'] != 'running' or tick.get('error') or tick.get('audit_error')
+                    or tick.get('error') or tick.get('audit_error')
                     or tick.get('recovery', {}).get('pending') or not recent(tick['heartbeat_at'])
                     or self._quote_sources.get(contract_code) != (tick['instance'], tick['generation'])):
                 return f'月份合約 {code} 的 tick 來源狀態或世代不符'
+            if tick['state'] == 'stale':
+                quiet = tick.get('quiet_codes') or []
+                detail = f'，長時間未更新的商品有 {", ".join(quiet)}' if quiet else ''
+                return f'共用 tick 行情過舊{detail}，暫停 {code} 送單'
+            if tick['state'] != 'running':
+                return f'月份合約 {code} 的 tick 來源尚未就緒'
         except (KeyError, TypeError, ValueError):
             return f'月份合約 {code} 的即時行情健康資料缺少或無效'
         return None
@@ -789,6 +842,18 @@ class IndependentTradingService(TradingService):
         self._validate_order_market(str(contract.code))
         return super().place_order(request)
 
+    def _contract_roots(self):
+        # Runtime contracts may contain several product families. The chart
+        # remains the signal source; it does not select the execution product.
+        roots = {code[:3] for code in self.position_sync_codes or ()}
+        return (self.code[:3], *sorted(roots - {self.code[:3]}))
+
+    def _validate_entry_contract(self, contract):
+        code = str(contract.code)
+        if not any(self._quote_aliases.get(item['code'], item['code']) == code
+                   for item in self.entry_contracts()):
+            raise ValueError('請選擇已配置且未到期的期貨月份合約')
+
     def contracts(self):
         return list(self.contract_cache)
 
@@ -808,9 +873,9 @@ class IndependentTradingService(TradingService):
             if item.get('delivery_date'):
                 try:
                     day = pd.Timestamp(item['delivery_date']).normalize()
-                    # TMF's final session ends at 13:30 on its broker-supplied
-                    # delivery date. Do not infer other products' expiry hours.
-                    cutoff = day + (pd.Timedelta(hours=13, minutes=30) if self.code[:3] == 'TMF'
+                    # Check the execution product, independently of the chart.
+                    # TMF/MXF end at 13:30 on the broker-supplied delivery date.
+                    cutoff = day + (pd.Timedelta(hours=13, minutes=30) if canonical[:3] in {'TMF', 'MXF'}
                                     else pd.Timedelta(days=1))
                     if pd.isna(cutoff) or now >= cutoff:
                         continue
@@ -1095,6 +1160,7 @@ class IndependentTradingService(TradingService):
     def _try_auto_exit(self, row, reason):
         from broker_sync import pending_close
         if pending_close(self, row):
+            self._record_exit_block(row, reason, 'app_cover_pending')
             return  # a verified App cover already reserves these contracts
         if self.window() is None or self._recovery.pending or self._fresh_risk_quote(row) is None:
             return
@@ -1106,12 +1172,57 @@ class IndependentTradingService(TradingService):
         finally:
             self._exit_signal_quote_code = None
 
+    def _protection_version(self, conn):
+        # New bars must go through the existing curve/indicator path first.
+        return (pd.Timestamp(self._now()).floor('min'), tuple(map(tuple, conn.execute(
+            'SELECT code,revision FROM market_data_versions ORDER BY code'))))
+
+    def _defer_fast_exit(self, row):
+        # Previously blocked exits retry only at the usual cycle frequency.
+        if row.get('exit_trade_id') or row.get('exit_status') or row.get('triggered_at'):
+            return True
+        with db.read_session(self.db_path) as conn:
+            return conn.execute('SELECT 1 FROM managed_tick_exit_hits WHERE order_id=?',
+                                (row['id'],)).fetchone() is not None
+
+    def protect_new_ticks(self):
+        """Run only between full cycles, under the same lock and broker owner."""
+        with self._lock:
+            if (self._api is None or self._session_down.is_set() or self._recovery.pending
+                    or self._wake.is_set() or not self._broker_ready or not self._sync_ok
+                    or self._reconcile_required or not self._order_events.empty()):
+                return
+            mode = 'simulation' if self.simulation else 'production'
+            with db.read_session(self.db_path) as conn:
+                if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='market_risk_tick_heads'").fetchone():
+                    return
+                token = (self._generation, tuple(map(tuple, conn.execute('''
+                    SELECT code,seq FROM market_risk_tick_heads WHERE mode=? ORDER BY code''', (mode,)))))
+                if token == self._last_fast_token:
+                    return
+                if (self._protection_revision != self._protection_version(conn) or conn.execute(
+                        "SELECT 1 FROM trade_commands WHERE code=? AND mode=? AND state='accepted' LIMIT 1",
+                        (self.code, mode)).fetchone()):
+                    self._wake.set()
+                    return
+            if not self.session_window or self.window() != self.session_window:
+                self._wake.set()
+                return
+            self.load_quotes()
+            active = self._active_orders()
+            if self._wake.is_set() or self._session_down.is_set():
+                return
+            self._protect_orders(active, ticks_only=True)
+            self._last_fast_token = token
+
     def process_market_update(self, *, before_protection=None):
         with self._lock:
             self.drain_order_events()
             self.load_quotes()
             self._maintain_connection()
             if self._api is not None and not self._recovery.pending and self.window() is not None:
+                with db.read_session(self.db_path) as conn:
+                    self._protection_revision = self._protection_version(conn)
                 self._curve_cache.clear()
                 self._curve_break_cache.clear()
                 self._last_sync = float('-inf')  # consume callback cache once each cycle; RPC remains throttled
@@ -1119,12 +1230,27 @@ class IndependentTradingService(TradingService):
                 return True
             return False
 
+    def _save_pnl(self, conn, row, *, entry=None, exit_trade=None):
+        # Historical fill recovery also sees reused cache IDs. Never replace an
+        # old App order's fills with a different day's execution evidence.
+        if entry is not None and row.get('order_origin') == 'external_order':
+            from broker_sync import describe
+            saved = conn.execute('SELECT identity_key FROM broker_external_orders WHERE order_id=?',
+                                 (row['id'],)).fetchone()
+            try:
+                matches = saved is not None and saved['identity_key'] == describe(self, entry)['key']
+            except (ReconciliationPending, ValueError, TypeError, OverflowError):
+                matches = False
+            if not matches:
+                entry = None
+        return super()._save_pnl(conn, row, entry=entry, exit_trade=exit_trade)
+
     def _public_order(self, row):
         result = super()._public_order(row)
         if row.get('order_origin')=='external_order':
             with db.read_session(self.db_path) as conn:
-                imported=conn.execute('SELECT document FROM broker_external_orders WHERE broker_trade_id=?',
-                    (row['entry_trade_id'],)).fetchone()
+                imported=conn.execute('SELECT document FROM broker_external_orders WHERE order_id=?',
+                    (row['id'],)).fetchone()
             if imported:
                 result['broker_order_filled_quantity']=json.loads(imported['document'])['filled_quantity']
         ready = self._fresh_risk_quote(row) is not None
@@ -1169,6 +1295,8 @@ class IndependentTradingService(TradingService):
             margin=self.health_settings.margin_sync_seconds, realized=self.health_settings.realized_sync_seconds,
             retry=self.health_settings.accounting_retry_seconds)
         status['inspection_error'] = getattr(self,'_inspection_error',None)
+        status['health_write_error'] = self._health_write_error
+        status['audit_error'] = self._audit_error
         status['latency_health'] = {**self.latency.health(), 'callback_queue': self._order_events.qsize(),
                                    'stale_callbacks': self._stale_order_events}
         status.setdefault('mode', '模擬環境' if self.simulation else '正式環境')
@@ -1220,8 +1348,8 @@ class IndependentTradingService(TradingService):
                                                    and not row['auto_exit']) for row in orders)
         status['broker_external_orders'] = list(getattr(self, '_external_working_orders', []))
         status['pending_default_atr'] = sum(bool(row['active'] and row.get('position_role') != 'core'
-            and row['auto_exit'] and (row['id'] in pending_atr or (not row['atr']
+            and row['auto_exit'] and (row.get('pending_swing_atr') or row['id'] in pending_atr or (not row['atr']
                 and row.get('order_origin') in {'external_order','external_position'}))) for row in orders)
-        status['pending_default_atr'] += sum(bool(row['active'] and row.get('core_risk_version') == 2
+        status['pending_default_atr'] += sum(bool(row['active'] and row.get('position_role') == 'core' and row.get('core_risk_version') == 2
             and row.get('filled_quantity') and not row.get('core_atr_locked_at')) for row in orders)
         return dict(status=status, orders=orders, contracts=status['entry_contracts'], margin=self.margin_cache)

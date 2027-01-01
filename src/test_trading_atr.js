@@ -68,3 +68,15 @@ state.connected = false;
 context.testUI.renderEntry();
 assert.equal(element('entry-arm').disabled, true);
 console.log('Core UI accepts either SuperTrend direction and retains live trading gates.');
+
+context.testUI.setMode({connected: false, session_present: true, broker_ready: false,
+  reconciliation_error: 'App 委託交易日尚未確認，等待券商回報'});
+assert.match(element('trade-connection').textContent, /帳戶連線已建立.*等待券商/);
+assert.match(element('trade-gate-error').textContent, /交易日尚未確認/);
+assert.equal(element('trade-submit').disabled, true);
+context.testUI.setMode({connected: false, session_present: true, broker_ready: false,
+  error: 'trade 背景快照已過期'});
+assert.equal(element('trade-connection').textContent, 'trade 背景快照已過期');
+context.testUI.setMode({connected: false, session_present: false});
+assert.equal(element('trade-connection').textContent, '尚未連線');
+console.log('Connection UI distinguishes broker reconciliation from absent or stale connections.');

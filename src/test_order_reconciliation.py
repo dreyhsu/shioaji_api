@@ -307,3 +307,172 @@ def test_inspection_timeout_is_not_an_uncertain_broker_mutation(rig,monkeypatch)
     assert 'arbitrary exception' not in json.dumps(result)
     with db.read_session(r.path) as conn:assert rec.pending_command(conn,'TMFR1','simulation') is None
     assert not r.broker.trades
+
+
+def resting_order(r, *, system=False, advance=True, night=False):
+    from test_broker_sync import app
+    if night:
+        r.update('2026-10-30 21:56:39')
+    if system:
+        request(r, payload=dict(contract_code='TMF209912', action='Buy', quantity=1, price=19000,
+                                price_type='LMT', order_type='ROD', simulation=True, confirmed=True))
+        r.runtime.step()
+        trade = r.broker.trades[0]
+    else:
+        trade = app(r, quantity=1)
+    assert drive(r, 'refresh_reconciliation', identity='original')['state'] == 'succeeded'
+    row, = r.service._active_orders()
+    actions = rec.detail(r.path, 'TMFR1', 'simulation', 'order', row['id'])['actions']
+    assert 'cancel_working' in actions
+    r.broker.trades.clear()
+
+    if advance:
+        r.update('2026-11-02 09:02:03' if night else '2026-10-30 15:02:03')
+    return trade, dict(target_id=row['id'], confirmed=True)
+
+
+@pytest.mark.parametrize('system,night', [(False, False), (True, False), (False, True)])
+def test_expired_rod_local_close_and_history(rig, monkeypatch, system, night):
+    r = rig
+    trade, body = resting_order(r, system=system, night=night)
+    oid = body['target_id']
+    source = r.service._active_order(oid)
+    r.service.positions.ensure_waves({(source['contract_code'], source['action'])})
+    assert r.service.positions.lookup(oid)['active']
+    assert 'close_expired' in rec.detail(r.path, 'TMFR1', 'simulation', 'order', oid)['actions']
+
+    # The direct command works outside the trading session. Only the existing
+    # runtime owns the connection, and the close uses saved records exclusively.
+    r.update('2026-11-02 07:00:00')
+    r.runtime.step()
+    assert r.service._api is None
+    calls_before = len(r.apis)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('local close must not call the broker')
+
+    for method in ('place_order', 'cancel_order', 'update_status', 'list_positions', 'list_trades'):
+        monkeypatch.setattr(r.broker, method, forbidden)
+    before = r.service._active_order(oid)
+    result = drive(r, 'close_expired_reconciliation', body)
+    assert result['state'] == 'succeeded', result
+    after = result['result']['after']
+    assert after['entry_status'] == 'Submitted' and not after['active']
+    assert after['auto_exit'] == before['auto_exit']
+    assert after['risk_revision'] == before['risk_revision'] + 1
+    assert not r.client.get('/api/snapshot').json()['orders']
+    assert not r.service.positions.lookup(oid)['active']
+    replay = r.client.post('/api/commands', json=dict(id=result['id'], name='close_expired_reconciliation', payload=body))
+    assert replay.json()['result'] == result['result']
+    duplicate = drive(r, 'close_expired_reconciliation', body, identity='duplicate')
+    assert duplicate['result'] == result['result']
+    assert len(r.apis) == calls_before
+    record, = rec.list_records(r.path, 'TMFR1', 'simulation', tab='positions', closed='1')['items']
+    assert record['local_status'] == 'close_expired' and record['broker_status'] == 'Submitted'
+    detail = rec.detail(r.path, 'TMFR1', 'simulation', 'order', oid)
+    assert 'close_expired' not in detail['actions'] and 'cancel_working' not in detail['actions']
+    event, = [e for e in detail['timeline'] if e.get('action') == 'close_expired']
+    assert event['state'] == 'succeeded' and event['completed_at']
+    assert event['document']['before']['active'] and event['document']['result']['after'] == after
+    assert event['document']['payload']['confirmed']
+    assert event['document']['evidence']['session_end'] == (
+        '2026-10-31T05:00:00+08:00' if night else '2026-10-30T13:45:00+08:00')
+    assert not event['document']['result']['broker_operation_attempted']
+    assert detail['observations'][0]['document']['ordno'] == trade.order.ordno
+
+
+@pytest.mark.parametrize('case,reason', [
+    ('open', '有效時段'), ('confirm', '請確認'), ('history_fill', '已有成交'),
+    ('snapshot_fill', '已有成交'), ('filled_status', '已有成交'), ('partial', '尚未成交'), ('cover', '進場'),
+    ('unknown', '進場'), ('ioc', 'ROD'), ('exit', '出場'), ('pnl', '已有成交'), ('allocated', '策略承接'),
+])
+def test_expired_rod_refuses_working_or_filled_order(rig, case, reason):
+    r = rig
+    _, body = resting_order(r, advance=case != 'open')
+    if case == 'confirm':
+        body['confirmed'] = False
+    mutations = dict(
+        history_fill="UPDATE broker_order_observation_history SET document=json_set(document,'$.filled_quantity',1)",
+        snapshot_fill="UPDATE broker_order_observations SET document=json_set(document,'$.filled_quantity',1)",
+        filled_status="UPDATE broker_order_observations SET document=json_set(document,'$.broker_status','Filled')",
+        partial="UPDATE managed_orders SET entry_status='PartFilled',filled_quantity=1,quantity=2",
+        cover="UPDATE managed_orders SET broker_octype='Cover'",
+        unknown="UPDATE managed_orders SET entry_status='unknown'",
+        ioc="UPDATE managed_orders SET order_type='IOC'",
+        exit="UPDATE managed_orders SET exit_status='submitting'",
+        allocated="INSERT INTO core_allocations SELECT 'existing-core',id,1 FROM managed_orders",
+        pnl="INSERT INTO pnl_fills SELECT id,'entry','fill',entry_trade_id,created_at,'2026-10-30',1,19000 FROM managed_orders",
+    )
+    if case in mutations:
+        with rec.write_connection(r.path) as conn:
+            conn.execute(mutations[case])
+            conn.commit()
+    with pytest.raises(rec.Conflict, match=reason):
+        rec.close_expired(r.service, body, 'reject-close')
+    assert r.service._active_order(body['target_id'])['active']
+    assert not rec.list_records(r.path, 'TMFR1', 'simulation', tab='events')['items']
+
+
+def test_expired_rod_old_local_record_needs_no_archive_or_global_unlock(rig):
+    r = rig
+    _, body = resting_order(r)
+    r.update('2026-11-02 07:00:00')
+    with rec.write_connection(r.path) as conn:
+        conn.execute("UPDATE managed_orders SET created_at='2026-10-01 09:00:00'")
+        conn.execute('DELETE FROM broker_order_observation_history')
+        conn.execute('DELETE FROM broker_order_observations')
+        conn.execute('DELETE FROM broker_order_identities')
+        conn.execute('DELETE FROM broker_external_orders')
+        conn.execute('''INSERT INTO trade_commands VALUES ('unknown-cancel','TMFR1','simulation',?,
+                     'unknown','2026-10-30','2026-10-30',NULL,409)''',
+                     (json.dumps(dict(name='cancel_entry', target=body['target_id'])),))
+        conn.commit()
+    assert 'close_expired' in rec.detail(r.path, 'TMFR1', 'simulation', 'order', body['target_id'])['actions']
+    result = drive(r, 'close_expired_reconciliation', body)
+    assert result['state'] == 'succeeded', result
+    with db.read_session(r.path) as conn:
+        assert rec.pending_command(conn, 'TMFR1', 'simulation')['id'] == 'unknown-cancel'
+
+
+def test_dashboard_submits_expired_rod_as_one_command(rig, monkeypatch):
+    r = rig
+    _, body = resting_order(r)
+    for key, value in dict(db_path=r.path, code='TMFR1', mode='simulation').items():
+        monkeypatch.setitem(dashboard.CONFIG, key, value)
+    client = TradeClient(r.path, 'TMFR1', mode='simulation')
+    submitted = []
+
+    def transport(path, payload=None):
+        if payload is None:
+            return r.client.get(path).json()
+        submitted.append(payload)
+        response = r.client.post(path, json=payload)
+        assert response.status_code == 202, response.text
+        r.runtime.step()
+        return response.json()
+
+    monkeypatch.setattr(client, '_request', transport)
+    monkeypatch.setattr(dashboard, '_trading_service', lambda: client)
+    response = TestClient(dashboard.app).post('/api/trading/reconciliation/command',
+        json=dict(name='close_expired_reconciliation', payload=body),
+        headers={'Idempotency-Key': 'from-dashboard'})
+    assert response.status_code == 200, response.text
+    assert response.json()['action'] == 'close_expired'
+    assert submitted == [dict(id='from-dashboard', name='close_expired_reconciliation', payload=body, target=None)]
+
+
+def test_expired_rod_other_lot_and_risk_untouched(rig):
+    from test_broker_sync import app, fill
+    r = rig
+    _, body = resting_order(r)
+    other = app(r, quantity=1, identity='other')
+    fill(r, other, 1, status='Filled')
+    r.lots[0].date = '20261102'
+    r.mono[0] += 61
+    assert drive(r, 'refresh_reconciliation', identity='with-lot')['state'] == 'succeeded'
+    other_row, = [row for row in r.service._active_orders() if row['id'] != body['target_id']]
+    assert other_row['filled_quantity'] == 1 and other_row['auto_exit']
+    rec.close_expired(r.service, body, 'close-only-expired')
+    r.service._sync_managed_orders(force=True)
+    assert r.service._active_orders() == [other_row] and r.service._broker_ready
+    assert r.broker.trades == [other]

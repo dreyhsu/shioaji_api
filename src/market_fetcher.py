@@ -41,6 +41,17 @@ def taipei_now():
     return pd.Timestamp(datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None))
 
 
+def month_tick_cutoff(code, contract):
+    """Only an actual TMF/MXF month with a broker delivery date can retire."""
+    if not re.fullmatch(r'(?:TMF|MXF)(?:[A-L]\d|\d{6})', code):
+        return None
+    delivery = str(getattr(contract, 'delivery_date', '') or '').replace('/', '-')
+    try:
+        return pd.Timestamp(datetime.strptime(delivery, '%Y-%m-%d').replace(hour=13, minute=30))
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True)
 class FetcherSettings:
     timezone: str = 'Asia/Taipei'
@@ -172,6 +183,7 @@ class FetcherRuntime:
         self.settings = settings or FetcherSettings.load()
         self.clock, self.monotonic = clock, monotonic
         self.calendar = calendar
+        self._calendar_cache = mh.CalendarCache()
         self.schedule = SessionSchedule(self.settings)
         self.connect_factory = connect_factory or (lambda: sc.connect(simulation=mode == 'simulation', strict_logout=True, session_observer=self._session_event))
         self._injected_connect = connect_factory is not None
@@ -181,6 +193,7 @@ class FetcherRuntime:
         self.generation = 0
         self.api = self.context = None
         self.contracts = {}
+        self.tick_cutoffs = {}
         self.aliases = {}
         self.queue = Queue(maxsize=self.settings.queue_capacity)
         self.lock = threading.RLock()
@@ -253,7 +266,7 @@ class FetcherRuntime:
 
     def publish(self, **values):
         urgent = any(key in values and values[key] != self.health.get(key)
-                     for key in ('state', 'operation', 'error'))
+                     for key in ('state', 'operation', 'error', 'codes'))
         self.health.update(values, heartbeat_at=str(self.clock()), generation=self.generation,
                            recovery=self.gate.snapshot())
         if not urgent and self.monotonic() - self._last_health < 1:
@@ -308,7 +321,12 @@ class FetcherRuntime:
         if self.stream_required:
             self.publish(operation='subscribe', operation_started=str(self.clock()))
             self.api.set_on_tick_fop_v1_callback(lambda *args: self._callback(generation, args[-1]))
-            for contract in self.contracts.values():
+            self.tick_cutoffs = {code: cutoff for code, contract in self.contracts.items()
+                                 if (cutoff := month_tick_cutoff(code, contract)) is not None}
+            now = pd.Timestamp(self.clock())
+            for code, contract in self.contracts.items():
+                if code in self.tick_cutoffs and now >= self.tick_cutoffs[code]:
+                    continue
                 self.api.quote.subscribe(contract, quote_type=self.sdk.QuoteType.Tick, version=self.sdk.QuoteVersion.v1)
         self.connected_at, self.connected_mono = pd.Timestamp(self.clock()), self.monotonic()
         self.last_fresh.clear()
@@ -382,7 +400,7 @@ class FetcherRuntime:
             self.publish(state='stopping', operation=None)
             return
         now = pd.Timestamp(self.clock())
-        calendar = self.calendar or mh.SessionCalendar.load(self.settings.calendar_path)
+        calendar = self.calendar or self._calendar_cache.load(self.settings.calendar_path)
         window = self.schedule.window(now, calendar)
         try:
             if self.api is not None and window != self._window:
@@ -439,13 +457,17 @@ class FetcherRuntime:
                 self.publish(state='running', operation=None, error=None, window_end=str(window[1]))
                 return
             active = calendar.active(now)
-            quiet = [code for code in self.codes
+            # Keep the closing tick and audit history. An expired month no longer
+            # supplies a live quote and must not certify or stall another month.
+            expired = [code for code, cutoff in self.tick_cutoffs.items() if now >= cutoff]
+            live = [code for code in self.codes if code not in expired]
+            quiet = [code for code in live
                      if self.monotonic() - self.last_fresh.get(code, self.connected_mono)
                      >= self.settings.stream_recovery_seconds]
-            fresh = bool(self.last_fresh) and all(
+            fresh = bool(live) and all(
                 code in self.last_fresh and self.monotonic() - self.last_fresh[code] <= self.settings.tick_stale_seconds
                 and -5 <= (now - self.last_received[code]).total_seconds() <= self.settings.tick_stale_seconds
-                for code in self.codes)
+                for code in live)
             # No trade is not evidence of a broken session. Keep stale data
             # visible, but reconnect only on session-down or an actual API error.
             if (active and not fresh and self.stream_issue != 'stale'
@@ -461,7 +483,7 @@ class FetcherRuntime:
             self.publish(state='running' if fresh else 'waiting_ticks' if not active else 'stale',
                          operation=None, error=None, stream_fresh=fresh,
                          quote_times={code: str(at) for code, at in self.last_received.items()},
-                         quiet_codes=quiet,
+                         codes=live, expired_codes=expired, quiet_codes=quiet,
                          window_end=str(window[1]))
         except Exception as error:
             kind = error_kind(error)
@@ -588,7 +610,11 @@ def run_cli(runtime_class, argv=None):
             runtime.step()
             if args.once:
                 break
-            stop.wait(0.2)
+            # Poll fast only while a live tick subscription needs draining.
+            delay = .2
+            if runtime.role == 'tick' and runtime.api is not None and not runtime.gate.pending:
+                delay = min(delay, max(.01, settings.tick_publish_seconds / 2))
+            stop.wait(delay)
     finally:
         try:
             runtime.close()

@@ -30,9 +30,13 @@ from session_open_alerts import SessionOpenAlerts
 from supertrend_near_alerts import SupertrendNearAlerts
 from pullback_alerts import PullbackAlerts
 from custom_box_alerts import CustomBoxAlerts, live_source_ready
+from custom_box_near_alerts import CustomBoxNearAlerts
+from core_entry_watch import CoreEntryWatchAlerts
+from early_reversal_alerts import EarlyReversalAlerts
 import indicator_coverage as coverage
 from monitor_notify import MonitorNotifier
 from latency_trace import LatencyRecorder
+from monitor_ticks import TickTransfer, MonitorTickWorker
 import market_health as mh
 from connection_recovery import error_kind
 from box_watch import BoxWatcher, BoxWatchConfig
@@ -571,6 +575,8 @@ class MonitorRuntime:
         self._published_marks = []
         self.settings = settings or mh.load_settings(config.health_config)
         self.calendar = calendar
+        self._ticks = TickTransfer(conn, config, self.settings)
+        self._tick_worker = None
         self.clock, self.monotonic = clock, monotonic
         self.publisher = publisher or MonitorHealthPublisher(
             config.db_path, 'monitor', config.code, config.mode, clock=clock, monotonic=monotonic)
@@ -594,6 +600,9 @@ class MonitorRuntime:
         self.near_alerts = SupertrendNearAlerts()
         self.pullback_alerts = PullbackAlerts()
         self.custom_box_alerts = CustomBoxAlerts(started_at=clock())
+        self.custom_box_near_alerts = CustomBoxNearAlerts(started_at=clock())
+        self.core_entry_watch = CoreEntryWatchAlerts(started_at=clock())
+        self.early_reversal = EarlyReversalAlerts(started_at=clock())
         self.audit_path = Path(config.db_path).resolve().parent / 'logs' / 'monitor.log'
         conn.executescript('''
             CREATE TABLE IF NOT EXISTS monitor_fetch_events (
@@ -725,22 +734,8 @@ class MonitorRuntime:
                     (self.config.code, self.config.mode, mh.iso(self.since))).fetchall()
             quotes = source.execute('SELECT * FROM market_latest_quotes WHERE mode=?',
                                     (self.config.mode,)).fetchall()
-            self._risk_ticks = []
-            self._risk_tick_offset = None
-            if source.execute("SELECT 1 FROM sqlite_master WHERE name='market_risk_ticks'").fetchone():
-                identity = source.execute('SELECT identity FROM market_storage_identity WHERE singleton=1').fetchone()[0]
-                key = (str(path) + ':' + identity, self.config.code, self.config.mode)
-                offset = self.conn.execute('SELECT seq FROM monitor_tick_offsets WHERE source=? AND code=? AND mode=?', key).fetchone()
-                # Recovery must not replay obsolete ticks as live exits, or
-                # let an old backlog delay the current tape and latest quote.
-                self._risk_ticks = source.execute('''SELECT * FROM market_risk_ticks
-                    WHERE code=? AND mode=? AND seq>? AND received_at>=? ORDER BY seq''',
-                    (self.config.code, self.config.mode, offset[0] if offset else 0,
-                     mh.iso(now - pd.Timedelta(seconds=self.settings.tick_stale_seconds)))).fetchall()
-                high = source.execute('SELECT MAX(seq) FROM market_risk_ticks WHERE code=? AND mode=?',
-                                      (self.config.code, self.config.mode)).fetchone()[0]
-                if high is not None:
-                    self._risk_tick_offset = (*key, high)
+            if self._tick_worker is None:
+                self._ticks.read(source, now)
             if source.execute("SELECT 1 FROM sqlite_master WHERE name='latency_events'").fetchone():
                 self._published_marks = [dict(row) for row in source.execute('''SELECT occurred_at,document,instance,generation
                     FROM latency_events WHERE code=? AND mode=? AND event='bar_published'
@@ -794,24 +789,14 @@ class MonitorRuntime:
         return rows
 
     def _stage_risk_ticks(self):
-        """Release the shared DB writer between small tick batches.
+        self._ticks.stage()
 
-        Consumers use the head committed with the quote below, so partially
-        staged ticks stay invisible to protection even across a failed import.
-        """
-        if not self._risk_ticks:
-            return
-        pair = (self.config.code, self.config.mode)
-        with self.conn:
-            self.conn.execute('''INSERT OR IGNORE INTO market_risk_tick_heads
-                SELECT ?,?,COALESCE(MAX(seq),0) FROM market_risk_ticks WHERE code=? AND mode=?''', (*pair, *pair))
-        columns = ('tick_id','code','mode','price','quote_at','received_at','instance','generation')
-        for start in range(0, len(self._risk_ticks), 256):
-            rows = [tuple(row[key] for key in columns) for row in self._risk_ticks[start:start + 256]]
-            with self.conn:
-                self.conn.executemany('''INSERT OR IGNORE INTO market_risk_ticks
-                    (tick_id,code,mode,price,quote_at,received_at,instance,generation)
-                    VALUES (?,?,?,?,?,?,?,?)''', rows)
+    def start_tick_worker(self):
+        # One writer per contract. The full cycle stops publishing quotes
+        # as soon as the independent transfer loop owns the tape.
+        if self._tick_worker is None and not self._closed:
+            self._tick_worker = MonitorTickWorker(self.config, self.settings, self.clock)
+            self._tick_worker.start()
 
     def _stream_readiness(self, frame, quotes, now):
         """Allow a complete live tail once broker history reaches its start."""
@@ -885,15 +870,14 @@ class MonitorRuntime:
             # Routine work does not invalidate the last completed validation.
             # Consumers bound its age and the duration of this operation.
             self.publisher.publish(operation='derive', operation_started=mh.iso(now))
-            self._stage_risk_ticks()
+            if self._tick_worker is None:
+                self._stage_risk_ticks()
+            elif not self._tick_worker.healthy():
+                self.publisher.publish(tick_worker_error=self._tick_worker.error or 'tick_sync_timeout')
+                raise RuntimeError('realtime tick synchronization unavailable')
             applied_rows = self._sync_bars(fresh)
-            self.conn.executemany('''INSERT OR REPLACE INTO market_latest_quotes
-                VALUES (?,?,?,?,?,?,?,?)''', [tuple(row) for row in quotes if row['code'] == self.config.code])
-            if self._risk_tick_offset:
-                self.conn.execute('INSERT OR REPLACE INTO monitor_tick_offsets VALUES (?,?,?,?)', self._risk_tick_offset)
-                self.conn.execute('''INSERT OR REPLACE INTO market_risk_tick_heads
-                    SELECT ?,?,MAX(seq) FROM market_risk_ticks WHERE code=? AND mode=?''',
-                    (self.config.code, self.config.mode, self.config.code, self.config.mode))
+            if self._tick_worker is None:
+                self._ticks.publish(quotes)
             self.conn.commit()
             self._applied_frame, self._applied_rows = fresh, applied_rows
             adopted_at, adopted_mono = self.clock(), self.monotonic()
@@ -938,11 +922,19 @@ class MonitorRuntime:
             self.custom_box_alerts.step(self.conn, self.config, self.alerts, calendar, now,
                 stream_ready=custom_ready, notifier=self.notifier,
                 lag_seconds=self.settings.bar_lag_seconds)
+            self.custom_box_near_alerts.step(self.conn, self.config, self.alerts, calendar, now,
+                quote=custom_quote, stream_ready=custom_ready, notifier=self.notifier)
+            self.core_entry_watch.step(self.conn, self.config, self.alerts, calendar, now,
+                quote=custom_quote, stream_ready=custom_ready, notifier=self.notifier)
+            self.early_reversal.step(self.conn, self.config, self.alerts, calendar, now,
+                stream_ready=custom_ready, notifier=self.notifier,
+                lag_seconds=self.settings.bar_lag_seconds)
             self.signals_ready = ready
             state = self.last_state
             self.last_fetch = self.monotonic()
             self.ready_since = (self.ready_since or mh.iso(now)) if ready else None
             self.publisher.publish(state='healthy' if ready else 'degraded', operation=None, error=None,
+                tick_worker_error=None, tick_worker_enabled=self._tick_worker is not None,
                 bars=validation, validation_pending=not ready, staged_only=bool(unverified and not ready),
                 unverified_stream_minutes=unverified, ready_since=self.ready_since,
                 stream_ready=stream_ready, stream_error=stream_error,
@@ -979,6 +971,9 @@ class MonitorRuntime:
             self.conn.rollback()
             self.open_alerts.suspend(now)
             self.custom_box_alerts.suspend(now)
+            self.custom_box_near_alerts.suspend(now)
+            self.core_entry_watch.suspend(now)
+            self.early_reversal.suspend(now)
             self.publisher.publish(state='failed', operation=None, validation_pending=True,
                                    error={'kind': error_kind(error), 'type': type(error).__name__})
             log(f'fetch monitor failed: {error_kind(error)}: {type(error).__name__}')
@@ -987,6 +982,8 @@ class MonitorRuntime:
         if self._closed:
             return
         self._closed = True
+        if self._tick_worker is not None:
+            self._tick_worker.close()
         try:
             self._audit_events()
         finally:
@@ -1094,6 +1091,7 @@ def main(argv: list[str] | None = None) -> int:
                 runtime.step()
                 if config.once or stopping["flag"] or runtime.control.stop_requested:
                     break
+                runtime.start_tick_worker()
                 elapsed = time.monotonic() - started
                 # Short waits keep termination responsive even during backoff.
                 until = time.monotonic() + max(1, min(config.poll_seconds, 60) - elapsed)

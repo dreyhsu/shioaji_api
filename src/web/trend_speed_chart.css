@@ -1,0 +1,62 @@
+.dashboard-chart-tabs { margin: 14px 20px 0; }
+#trend-speed-panel[hidden], #trend-speed-legend[hidden] { display: none; }
+#trend-speed-panel {
+  color-scheme: light;
+  --speed-paper: #f4f5f2;
+  --speed-ink: #192824;
+  --speed-muted: #52615c;
+  --speed-rule: #d9e0dc;
+  --speed-accent: #086653;
+  background: var(--speed-paper);
+  color: var(--speed-ink);
+  margin: 14px 20px;
+  padding: clamp(12px, 2.5vw, 32px);
+  border-radius: 10px;
+}
+.trend-speed-header, .trend-speed-controls, .trend-speed-readout, .trend-speed-readout dl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.trend-speed-header { align-items: flex-end; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+.trend-speed-header h2 { margin: 0; font-size: clamp(22px, 3vw, 36px); line-height: 1.2; }
+.trend-speed-header p { margin: 7px 0 0; color: var(--speed-muted); }
+#trend-speed-code { color: var(--speed-accent); font-family: ui-monospace, Consolas, monospace; }
+.trend-speed-controls { gap: 6px 14px; }
+.trend-speed-controls label { white-space: nowrap; cursor: pointer; }
+.trend-speed-controls input { accent-color: var(--speed-accent); }
+.trend-speed-controls button {
+  padding: 6px 12px; border: 1px solid #afbdb7; border-radius: 6px;
+  background: white; color: var(--speed-accent); font: inherit; cursor: pointer;
+}
+.trend-speed-controls button:hover { background: #eaf4ee; }
+#trend-speed-frames { display: flex; gap: 4px; }
+#trend-speed-frames button[aria-pressed="true"] { background: var(--speed-accent); border-color: var(--speed-accent); color: white; }
+.trend-speed-controls label[hidden] { display: none; }
+.trend-speed-card { margin: 0; background: white; border: 1px solid var(--speed-rule); border-radius: 10px; overflow: hidden; }
+.trend-speed-readout { padding: 9px 14px; border-bottom: 1px solid var(--speed-rule); gap: 5px 16px; }
+#trend-speed-time { font-weight: 650; font-variant-numeric: tabular-nums; }
+.trend-speed-readout dl { margin: 0; gap: 3px 12px; font-size: 12px; color: var(--speed-muted); }
+.trend-speed-readout dl div { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.trend-speed-readout dd { margin: 0; color: var(--speed-ink); font: 650 12px ui-monospace, Consolas, monospace; }
+.trend-speed-plot { position: relative; height: clamp(390px, calc(100dvh - 240px), 820px); }
+#trend-speed-chart { width: 100%; height: 100%; }
+#trend-speed-legend {
+  position: absolute; top: 0; left: 12px; z-index: 2; pointer-events: none;
+  display: flex; flex-wrap: wrap; gap: 2px 9px; align-items: baseline;
+  max-width: calc(100% - 82px); padding: 3px 6px; border-radius: 3px;
+  background: #ffffffeb; font-size: 12px;
+}
+#trend-speed-legend span { color: var(--speed-muted); font: 11px ui-monospace, Consolas, monospace; }
+#trend-speed-value { font: 650 12px ui-monospace, Consolas, monospace; }
+#trend-speed-value.positive { color: #00794c; }
+#trend-speed-value.negative { color: #ba263b; }
+#trend-speed-status { padding: 8px 14px; border-top: 1px solid var(--speed-rule); color: var(--speed-muted); font-size: 12px; }
+#trend-speed-status[data-error] { color: #ba263b; }
+#trend-speed-panel small { color: var(--speed-muted); }
+#trend-speed-panel a { color: var(--speed-accent); }
+@media (max-width: 560px) {
+  #trend-speed-panel { margin-inline: 10px; }
+  .trend-speed-plot { height: 420px; }
+  #trend-speed-legend { left: 5px; }
+}

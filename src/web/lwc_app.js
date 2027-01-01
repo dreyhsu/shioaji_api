@@ -76,6 +76,8 @@ async function loadOlderBars(range) {
 let chart = null;
 let candles = null;
 let boxes = null;
+let hourlyBoxes = null;
+let hourlyBoxesEnabled = false;
 let gaps = null;
 let supertrend = null;
 let supertrendPriceLabel = null;
@@ -195,6 +197,18 @@ function initChart() {
     PANE_PRICE,
   );
 
+  hourlyBoxes = new BoxesPrimitive({ visible: false, editable: false, labelPrefix: '1h ' });
+  candles.attachPrimitive(hourlyBoxes);
+  const hourlyBoxesToggle = document.getElementById('hourly-sr-boxes-toggle');
+  hourlyBoxesToggle.checked = false;
+  hourlyBoxesToggle.addEventListener('change', () => {
+    hourlyBoxesEnabled = hourlyBoxesToggle.checked;
+    hourlyBoxes.setVisible(hourlyBoxesEnabled);
+    if (hourlyBoxesEnabled) refreshChart().catch(error => {
+      SNRStatus.setFreshness('1h 支撐／壓力箱載入失敗', 'bad');
+      console.error(error);
+    });
+  });
   boxes = new BoxesPrimitive({ showLabels: true, visible: false });
   candles.attachPrimitive(boxes);
   const boxesToggle = document.getElementById('sr-boxes-toggle');
@@ -844,6 +858,7 @@ for (const tool of ['line', 'curve']) {
 document.getElementById('draw-done').addEventListener('click', saveDrawing);
 document.addEventListener('keydown', (event) => {
   if (!draw.kind) return;
+  if (globalThis.window?.DashboardChartTabs?.tradingVisible() === false || event.target?.closest('[role="tab"]')) return;
   if (event.target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
   if (event.key === 'Escape') { event.preventDefault(); setDrawing(null); }
   else if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat) saveDrawing(); }
@@ -1189,13 +1204,46 @@ function listenForTradeLevelEdits(el) {
 }
 
 async function selectChartCode(code) {
-  if (code && displayedCode === code) return;
+  const wasHidden = window.DashboardChartTabs?.tradingVisible() === false;
+  window.DashboardChartTabs?.showTrading(false);
+  if (code && displayedCode === code) {
+    if (wasHidden) await refreshChart();
+    return;
+  }
   const previous=CODE;
   setDrawing(null); boxExitDrawing?.cancel();
   CODE=code; framed=false;
   try { await refreshChart(); } catch(error) { CODE=previous; throw error; }
 }
-window.SNRChart = { setTradeOrder, refresh: () => refresh(), showContract:selectChartCode,
+let deferredTradeOrder;
+let tradingViewport;
+document.addEventListener('dashboard-chart-change', ({detail}) => {
+  if (!detail.trading) return;
+  if (tradingViewport) {
+    const {range, code, frame} = tradingViewport;
+    tradingViewport = null;
+    requestAnimationFrame(() => {
+      if (range && window.DashboardChartTabs?.tradingVisible()
+          && code === displayedCode && frame === displayedTimeframe) chart.timeScale().setVisibleLogicalRange(range);
+    });
+  }
+  if (deferredTradeOrder !== undefined) {
+    setTradeOrder(deferredTradeOrder);
+    deferredTradeOrder = undefined;
+  }
+  if (detail.refresh) void refresh();
+});
+window.SNRChart = {
+  pauseChart() {
+    chartRequest++;
+    tradingViewport = chart && {range: chart.timeScale().getVisibleLogicalRange(), code: displayedCode, frame: displayedTimeframe};
+  },
+  setTradeOrder(order) {
+    if (window.DashboardChartTabs?.tradingVisible() === false) deferredTradeOrder = order;
+    else setTradeOrder(order);
+  },
+  showTrading: () => window.DashboardChartTabs?.showTrading(),
+  refresh: () => refresh(), showContract:selectChartCode,
   async drawBox(order,done) {
     customBoxDrawing?.cancelDrawing();
     await selectChartCode(order.contract_code);
@@ -1303,10 +1351,11 @@ for (const button of document.querySelectorAll('[data-timeframe]')) {
 
 // ---------------------------------------------------------------- refresh loop
 async function refreshChart() {
-  if (!chart || draw.drag) return 0;
+  if (!chart || draw.drag || globalThis.window?.DashboardChartTabs?.tradingVisible() === false) return 0;
   const request = ++chartRequest;
   const query = ['timeframe=' + timeframe];
   query.push('limit=' + loadedLimits.get(timeframe));
+  if (hourlyBoxesEnabled) query.push('include_hourly_boxes=true');
   if (CODE) query.push('code=' + encodeURIComponent(CODE));
   if (DAYS) query.push('days=' + DAYS);
   const response = await fetch('/api/chart?' + query.join('&'));
@@ -1369,6 +1418,7 @@ async function refreshChart() {
     // because appending a bar shifts every index.
     // Mid-drag, the box being dragged belongs to the pointer; the next poll catches up.
     if (!boxDrag.hit && !boxes.setBoxes(payload.boxes || [])) boxes.refreshIndices();
+    if (!hourlyBoxes.setBoxes(payload.hourly_boxes || [])) hourlyBoxes.refreshIndices();
     if (!gaps.setBoxes(payload.gaps || [])) gaps.refreshIndices();
 
     renderLegendRows();

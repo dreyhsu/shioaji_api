@@ -5,8 +5,10 @@
   const API = '/api/trading/reconciliation/';
   const KIND = {order:'管理單',curve:'曲線進場',command:'交易指令',broker:'券商委託'};
   const ACTION = {cancel_condition:'取消等待突破',confirm_no_order:'人工核對：確認無委託並結束事項',
+    close_expired:'過期掛單結案',
     cancel_working:'撤銷券商未成交餘量',link_curve:'關聯已送出的原委託',resolve_command:'依已確認結果解決指令',sync:'同步券商委託與部位',link_entry:'人工配對原進場委託',link_exit:'人工配對原平倉委託'};
   const STATUS = {Submitted:'未成交',PendingSubmit:'等待券商確認',PartFilled:'部分成交',Filled:'全部成交',Cancelled:'已撤銷',
+    close_expired:'過期掛單已結案',
     Failed:'失敗',Rejected:'拒絕',unknown:'結果待核對',submitting:'送單待核對',armed:'等待突破',triggered:'已觸發',
     cancelled:'已取消',failed:'已停止',accepted:'已接受',processing:'處理中',succeeded:'已完成',observed:'券商紀錄',
     confirmed:'券商已確認',pending_confirmation:'等待券商確認'};
@@ -37,7 +39,20 @@
   async function checkPending(fingerprint){
     const item=pending[fingerprint];if(!item)return null;
     const response=await fetch('/api/trading/commands/'+encodeURIComponent(item.id),{cache:'no-store'});
-    if(response.status===404){item.missing=true;savePending();pendingPanel();return null;}
+    if(response.status===404){
+      if(item.body.name==='close_expired_reconciliation'){
+        // The worker may have closed the order automatically while this
+        // browser's original POST never reached the command ledger.
+        const target=encodeURIComponent(item.body.payload.target_id);
+        const order=await read(API+'detail/order/'+target).catch(()=>null);
+        const event=order?.timeline?.find(entry=>entry.action==='close_expired'&&entry.state==='succeeded');
+        if(event&&order.local.active===0&&order.local.filled_quantity===0){
+          delete pending[fingerprint];savePending();pendingPanel();
+          notice('過期掛單已結案。');return event.document.result;
+        }
+      }
+      item.missing=true;savePending();pendingPanel();return null;
+    }
     if(!response.ok)throw Error('無法確認原指令結果，保留原 ID，請稍後查詢。');
     const result=await response.json();item.missing=false;
     if(['succeeded','failed'].includes(result.state)||result.resolution){
@@ -52,6 +67,11 @@
       const r=await fetch(API+'command',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':item.id},body:JSON.stringify(item.body)});
       const data=await r.json();
       if(r.ok){delete pending[fingerprint];savePending();pendingPanel();return data;}
+      if(r.status===422 && item.body.name==='close_expired_reconciliation'
+          && Array.isArray(data.detail) && data.detail.some(issue=>issue.loc?.at(-1)==='name')){
+        delete pending[fingerprint];savePending();pendingPanel();
+        throw Error('交易服務尚未載入新版結案指令。請在服務更新後再確認結案。');
+      }
       // A non-success response never establishes that a POST was unaccepted.
       // Query its original ID; only a user-triggered retry after 404 can POST.
       const settled=await checkPending(fingerprint);
@@ -63,7 +83,16 @@
   async function command(name,payload={}){
     if(!storeKey)throw Error('尚未確認交易環境');
     const body={name,payload},fingerprint=JSON.stringify(body);
-    if(pending[fingerprint]){const result=await checkPending(fingerprint);if(result?.resolved)throw Error('原操作已有核對結論，請重新查閱紀錄並建立新預覽。');if(result)return result;throw Error('相同操作仍待確認，請查詢原 ID。');}
+    const existing=pending[fingerprint];
+    if(existing){
+      const result=await checkPending(fingerprint);
+      if(result?.resolved)throw Error('原操作已有核對結論，請重新查閱紀錄。');
+      if(result)return result;
+      // A new click explicitly confirms this local-only operation. If the
+      // server has no record, resend the same body and idempotency key.
+      if(name==='close_expired_reconciliation'&&existing.missing)return postPending(fingerprint,existing);
+      throw Error('相同操作仍待確認，請查詢原 ID。');
+    }
     const item={id:crypto.randomUUID(),body,created_at:new Date().toISOString()};pending[fingerprint]=item;
     savePending();pendingPanel();return postPending(fingerprint,item);
   }
@@ -112,7 +141,8 @@
         const isCover=item.kind==='order'&&d.broker_octype==='Cover';
         const remaining=item.kind==='order'&&!isCover?Math.max(0,Number(d.filled_quantity)-Number(d.exit_filled_quantity)):null;
         cell(row,`委託 ${num(d.quantity)} · 成交 ${num(d.filled_quantity)}`,isCover?'平倉委託，不建立新部位':remaining==null?`未成交餘量 ${num(d.working_quantity)}`:`剩餘部位 ${remaining} · 外部已平 ${num(d.external_exit_quantity)}`);
-        cell(row,label(item.broker_status),item.kind==='command'?d.name:d.entry_trade_id||d.broker_trade_id);
+        const expired=item.local_status==='close_expired';
+        cell(row,(expired?'最後回報 · ':'')+label(item.broker_status),item.kind==='command'?d.name:d.entry_trade_id||d.broker_trade_id);
         let closed=isCover?(d.active?'平倉委託追蹤中':'平倉委託已結束'):item.kind==='order'?(d.active?'管理中':'系統已結案'):(item.closed?'事項已結束':'尚未結束');
         if(item.kind==='order'&&!d.active&&remaining>0)closed='結案／口數有差異，請核對';
         cell(row,closed,label(item.local_status));
@@ -133,6 +163,7 @@
     catch(e){if(turn===sequence){$('list-status').textContent='載入失敗';notice(e.message,true);}}
   }
   const FIELD={contract_code:'商品',action:'方向',quantity:'委託口數',filled_quantity:'已成交',exit_filled_quantity:'已平倉累計',
+    entry_date:'券商交易日',ordno:'委託書號',seqno:'委託序號',price:'委託價',order_type:'委託條件',ordered_at:'原委託時間',
     external_exit_quantity:'外部已平',entry_status:'進場狀態',exit_status:'出場狀態',active:'系統管理中',
     avg_fill_price:'進場均價',avg_exit_price:'平倉均價',stop_price:'固定停損',target_price:'固定停利',
     entry_trade_id:'券商進場 ID',exit_trade_id:'券商平倉 ID',state:'本機狀態',curve_id:'曲線 ID',order_id:'關聯管理單',name:'指令操作'};
@@ -161,17 +192,34 @@
       $('repair-form').hidden=!data.actions.length;syncActionFields();
     }catch(e){$('detail-content').replaceChildren(el('p',e.message,'warning'));}
   }
-  function syncActionFields(){const action=$('repair-action').value,link=['link_entry','link_exit'].includes(action);$('attestation-fields').hidden=action!=='confirm_no_order'&&!link;$('linked-order-field').hidden=action!=='link_curve';$('broker-link-fields').hidden=!link;$('attestation-label').textContent=link?'我已核對券商完整書號、成交與部位，確認此委託屬於原管理單':'我已核對券商委託、成交與部位，確認本事項沒有對應委託';}
+  function syncActionFields(){
+    const action=$('repair-action').value,link=['link_entry','link_exit'].includes(action),expired=action==='close_expired';
+    $('attestation-fields').hidden=action!=='confirm_no_order'&&!link;
+    $('linked-order-field').hidden=action!=='link_curve';$('broker-link-fields').hidden=!link;
+    $('expired-help').hidden=!expired;
+    $('preview-repair').textContent=expired?'確認結案':'查看處理預覽';
+    $('attested').checked=false;
+    $('attestation-label').textContent=link?'我已核對券商完整書號、成交與部位，確認此委託屬於原管理單':'我已核對券商委託、成交與部位，確認本事項沒有對應委託';
+  }
   async function guarded(fn){if(busy)return;busy=true;$('refresh-broker').disabled=true;$('preview-repair').disabled=true;$('apply-repair').disabled=true;
     try{await fn();}catch(e){notice(e.message,true);$('detail-message').textContent=e.message;$('preview-message').textContent=e.message;}
     finally{busy=false;$('refresh-broker').disabled=!info?.status.connected;$('preview-repair').disabled=false;$('apply-repair').disabled=false;}}
   $('refresh-broker').onclick=()=>guarded(async()=>{notice('正在沿用交易服務核對券商…');await command('refresh_reconciliation');notice('券商核對完成。');await load();});
   $('preview-repair').onclick=()=>guarded(async()=>{
     const action=$('repair-action').value;
-    const human=action==='confirm_no_order'||['link_entry','link_exit'].includes(action);
+    if(action==='close_expired'){
+      const result=await command('close_expired_reconciliation',{target_id:detail.id,confirmed:true});
+      $('detail-dialog').close();
+      notice(result.effect||'過期掛單已結案。');
+      await load();
+      return;
+    }
+    const link=['link_entry','link_exit'].includes(action);
+    const human=action==='confirm_no_order'||link;
     const payload={kind:detail.kind,target_id:detail.id,action,note:human?$('repair-note').value:'',
       checked_date:human?$('checked-date').value||null:null,attested:human&&$('attested').checked,
-      broker_trade_id:human?$('link-broker-id').value||null:null,seqno:human?$('link-seqno').value||null:null,ordno:human?$('link-ordno').value||null:null,
+      broker_trade_id:link?$('link-broker-id').value||null:null,seqno:link?$('link-seqno').value||null:null,
+      ordno:link?$('link-ordno').value||null:null,
       linked_order_id:action==='link_curve'?$('linked-order').value||null:null};
     proposal=await command('preview_reconciliation',payload);
     const content=$('preview-content');content.replaceChildren(el('p',`環境：${$('environment').textContent}`,'warning'),

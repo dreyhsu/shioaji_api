@@ -73,6 +73,9 @@ DEFAULTS: dict[str, Any] = {
     "box_enter": {"enabled": True},
     "box_in_out": {"enabled": True},
     "custom_box_reversal": dict(CUSTOM_BOX_DEFAULTS),
+    "custom_box_near": {"enabled": False, "distance_points": 30., "cooldown_minutes": 15.},
+    "core_entry_watch": {"enabled": True, "cooldown_minutes": 15.},
+    "early_reversal": {"enabled": False, "move_percent": 0.8, "window_minutes": 3},
     "trendline_near": {
         "enabled": True,
         "kinds": ["curve", "line"],
@@ -130,6 +133,12 @@ def merge_config(user: dict | None) -> dict:
         raise ValueError("supertrend_bollinger_pullback.cooldown_minutes must be finite and nonnegative")
     from custom_box_alerts import validate
     validate(merged['custom_box_reversal'])
+    from custom_box_near_alerts import validate as validate_box_near
+    validate_box_near(merged['custom_box_near'])
+    from core_entry_watch import validate as validate_core_watch
+    validate_core_watch(merged['core_entry_watch'])
+    from early_reversal_alerts import validate as validate_early_reversal
+    validate_early_reversal(merged['early_reversal'])
     return merged
 
 

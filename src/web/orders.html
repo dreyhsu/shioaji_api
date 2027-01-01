@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>委託與結案管理</title>
   <link rel="stylesheet" href="/static/orders.css?v=1">
-  <script src="/static/orders.js?v=1" defer></script>
+  <script src="/static/orders.js?v=6" defer></script>
 </head>
 <body>
   <header class="topbar"><a href="/">← 返回交易圖表</a><span>TRADE / ORDER DESK</span><b id="environment">確認環境中</b></header>
@@ -47,8 +47,9 @@
   <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="detail-title">
     <header><div><p class="eyebrow">紀錄詳情</p><h2 id="detail-title">核對紀錄</h2></div><button id="close-detail" aria-label="關閉詳情">✕</button></header>
     <div id="detail-content"></div>
-    <section id="repair-form"><h3>核對與處理</h3><p class="muted">選擇處理方式後先查看預覽。資料不足時會列出原因。</p>
+    <section id="repair-form"><h3>核對與處理</h3>
       <label>處理方式<select id="repair-action"></select></label>
+      <p id="expired-help" class="muted" hidden>確認這筆掛單已過期且未成交後，即可從下單夾移除並保留歷史紀錄。</p>
       <label id="linked-order-field" hidden>關聯的原管理單<select id="linked-order"></select></label>
       <div id="broker-link-fields" hidden><p class="warning">逐一核對券商書號。此操作會將券商已存在的委託歸入原管理單，不會重新送單。</p><label>券商委託 ID<input id="link-broker-id" maxlength="128"></label><label>seqno<input id="link-seqno" maxlength="64"></label><label>ordno<input id="link-ordno" maxlength="64"></label></div>
       <div id="attestation-fields" hidden><label>已核對交易日<input id="checked-date" type="date"></label><label>人工核對說明<textarea id="repair-note" rows="3" maxlength="1000" placeholder="請說明在哪裡查核、核對範圍與結果（至少 10 字）；不要填入帳號或憑證。"></textarea></label><label class="check"><input id="attested" type="checkbox"><span id="attestation-label">我已核對券商委託、成交與部位，確認本事項沒有對應委託</span></label></div>

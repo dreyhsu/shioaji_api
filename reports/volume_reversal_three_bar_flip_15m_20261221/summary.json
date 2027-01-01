@@ -1,0 +1,1680 @@
+{
+  "input_rows": 142914,
+  "tmfr1_rows": 88047,
+  "from_minute": "2026-08-26 23:59:00",
+  "through_minute": "2026-12-19 04:59:00",
+  "planned_sessions": 155,
+  "first_entry_session": "2026-08-26 15:00:00",
+  "last_entry_session": "2026-12-17 15:00:00",
+  "entry_filter": {
+    "no_three_bar_flip": 1868,
+    "no_ma_cross": 291,
+    "accepted": 62,
+    "open_inside": 5,
+    "missing_entry": 1
+  },
+  "ma20_cross_window_minutes": null,
+  "results": {
+    "TMFR1": {
+      "entry_counts": {
+        "ready": 39,
+        "same_entry_minute": 23
+      },
+      "results": {
+        "2R": {
+          "45m": {
+            "portfolio": {
+              "trades": 34,
+              "win_rate": 0.38235294117647056,
+              "net_ntd": -17403.0,
+              "net_points": -1740.2999999999997,
+              "avg_net_r": -0.1725915504777629,
+              "profit_factor": 0.5101334234082081,
+              "max_closed_drawdown_ntd": 20695.0,
+              "exits": {
+                "time": 20,
+                "stop": 10,
+                "target": 3,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.4358974358974359,
+              "net_ntd": -8866.0,
+              "net_points": -886.6000000000004,
+              "avg_net_r": -0.009460008119823407,
+              "profit_factor": 0.7536264102706608,
+              "max_closed_drawdown_ntd": 16464.0,
+              "exits": {
+                "time": 22,
+                "stop": 10,
+                "target": 6,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 34,
+              "win_rate": 0.38235294117647056,
+              "net_ntd": -17403.0,
+              "net_points": -1740.2999999999997,
+              "avg_net_r": -0.1725915504777629,
+              "profit_factor": 0.5101334234082081,
+              "max_closed_drawdown_ntd": 20695.0,
+              "exits": {
+                "time": 20,
+                "stop": 10,
+                "target": 3,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 5
+            },
+            "paired_delta_vs_1": -27830.0,
+            "paired_changed_vs_1": "20"
+          },
+          "1": {
+            "portfolio": {
+              "trades": 34,
+              "win_rate": 0.47058823529411764,
+              "net_ntd": 6567.0,
+              "net_points": 656.7000000000005,
+              "avg_net_r": 0.21021490571459067,
+              "profit_factor": 1.1444248955355178,
+              "max_closed_drawdown_ntd": 14006.0,
+              "exits": {
+                "time": 6,
+                "stop": 16,
+                "target": 11,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.5384615384615384,
+              "net_ntd": 18964.0,
+              "net_points": 1896.4000000000015,
+              "avg_net_r": 0.3956064899207791,
+              "profit_factor": 1.4170661974928525,
+              "max_closed_drawdown_ntd": 14006.0,
+              "exits": {
+                "time": 7,
+                "target": 15,
+                "stop": 16,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 34,
+              "win_rate": 0.47058823529411764,
+              "net_ntd": 6567.0,
+              "net_points": 656.7000000000005,
+              "avg_net_r": 0.21021490571459067,
+              "profit_factor": 1.1444248955355178,
+              "max_closed_drawdown_ntd": 14006.0,
+              "exits": {
+                "time": 6,
+                "stop": 16,
+                "target": 11,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 5
+            },
+            "paired_delta_vs_1": 0.0,
+            "paired_changed_vs_1": "0"
+          },
+          "2": {
+            "portfolio": {
+              "trades": 34,
+              "win_rate": 0.4117647058823529,
+              "net_ntd": 3157.0,
+              "net_points": 315.7000000000005,
+              "avg_net_r": 0.15034387300055066,
+              "profit_factor": 1.0614656750126552,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "target_gap": 1,
+                "stop": 19,
+                "target": 12,
+                "time": 1,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.48717948717948717,
+              "net_ntd": 20934.0,
+              "net_points": 2093.4000000000015,
+              "avg_net_r": 0.3808972952915937,
+              "profit_factor": 1.4075775865425801,
+              "max_closed_drawdown_ntd": 14700.0,
+              "exits": {
+                "target_gap": 1,
+                "target": 17,
+                "stop": 19,
+                "time": 1,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 34,
+              "win_rate": 0.4117647058823529,
+              "net_ntd": 3157.0,
+              "net_points": 315.7000000000005,
+              "avg_net_r": 0.15034387300055066,
+              "profit_factor": 1.0614656750126552,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "target_gap": 1,
+                "stop": 19,
+                "target": 12,
+                "time": 1,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 5
+            },
+            "paired_delta_vs_1": 1970.0,
+            "paired_changed_vs_1": "7"
+          },
+          "3": {
+            "portfolio": {
+              "trades": 34,
+              "win_rate": 0.4117647058823529,
+              "net_ntd": 2287.0,
+              "net_points": 228.70000000000053,
+              "avg_net_r": 0.14723094899883318,
+              "profit_factor": 1.0445270822787274,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "target_gap": 1,
+                "stop": 19,
+                "target": 12,
+                "time": 1,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.48717948717948717,
+              "net_ntd": 20064.0,
+              "net_points": 2006.4000000000015,
+              "avg_net_r": 0.37818346411060927,
+              "profit_factor": 1.3906389938086523,
+              "max_closed_drawdown_ntd": 14700.0,
+              "exits": {
+                "target_gap": 1,
+                "target": 17,
+                "stop": 19,
+                "time": 1,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 34,
+              "win_rate": 0.4117647058823529,
+              "net_ntd": 2287.0,
+              "net_points": 228.70000000000053,
+              "avg_net_r": 0.14723094899883318,
+              "profit_factor": 1.0445270822787274,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "target_gap": 1,
+                "stop": 19,
+                "target": 12,
+                "time": 1,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 5
+            },
+            "paired_delta_vs_1": 1100.0,
+            "paired_changed_vs_1": "7"
+          }
+        },
+        "stop_only": {
+          "45m": {
+            "portfolio": {
+              "trades": 33,
+              "win_rate": 0.36363636363636365,
+              "net_ntd": -12989.0,
+              "net_points": -1298.9000000000003,
+              "avg_net_r": -0.021809751199870633,
+              "profit_factor": 0.6343804537521816,
+              "max_closed_drawdown_ntd": 17431.0,
+              "exits": {
+                "time": 22,
+                "stop": 10,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.4358974358974359,
+              "net_ntd": -2206.0,
+              "net_points": -220.60000000000028,
+              "avg_net_r": 0.15980837062696493,
+              "profit_factor": 0.938698382704385,
+              "max_closed_drawdown_ntd": 16464.0,
+              "exits": {
+                "time": 28,
+                "stop": 10,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 33,
+              "win_rate": 0.36363636363636365,
+              "net_ntd": -12989.0,
+              "net_points": -1298.9000000000003,
+              "avg_net_r": -0.021809751199870633,
+              "profit_factor": 0.6343804537521816,
+              "max_closed_drawdown_ntd": 17431.0,
+              "exits": {
+                "time": 22,
+                "stop": 10,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 6
+            },
+            "paired_delta_vs_1": -40486.0,
+            "paired_changed_vs_1": "26"
+          },
+          "1": {
+            "portfolio": {
+              "trades": 31,
+              "win_rate": 0.3870967741935484,
+              "net_ntd": 38738.0,
+              "net_points": 3873.7999999999997,
+              "avg_net_r": 0.6677564347666173,
+              "profit_factor": 1.8982099795956224,
+              "max_closed_drawdown_ntd": 18364.0,
+              "exits": {
+                "time": 13,
+                "stop": 17,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.38461538461538464,
+              "net_ntd": 38280.0,
+              "net_points": 3827.999999999999,
+              "avg_net_r": 0.670720418083375,
+              "profit_factor": 1.6728538283062646,
+              "max_closed_drawdown_ntd": 22776.0,
+              "exits": {
+                "time": 16,
+                "stop": 22,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 31,
+              "win_rate": 0.3870967741935484,
+              "net_ntd": 38738.0,
+              "net_points": 3873.7999999999997,
+              "avg_net_r": 0.6677564347666173,
+              "profit_factor": 1.8982099795956224,
+              "max_closed_drawdown_ntd": 18364.0,
+              "exits": {
+                "time": 13,
+                "stop": 17,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 8
+            },
+            "paired_delta_vs_1": 0.0,
+            "paired_changed_vs_1": "0"
+          },
+          "2": {
+            "portfolio": {
+              "trades": 31,
+              "win_rate": 0.1935483870967742,
+              "net_ntd": 14169.0,
+              "net_points": 1416.9000000000028,
+              "avg_net_r": -0.261266864349189,
+              "profit_factor": 1.2307429241442205,
+              "max_closed_drawdown_ntd": 28206.0,
+              "exits": {
+                "time": 6,
+                "stop": 22,
+                "stop_gap": 3
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.20512820512820512,
+              "net_ntd": 17672.0,
+              "net_points": 1767.1999999999957,
+              "avg_net_r": 0.034891635906026806,
+              "profit_factor": 1.2308375568211505,
+              "max_closed_drawdown_ntd": 42002.0,
+              "exits": {
+                "time": 8,
+                "stop": 28,
+                "stop_gap": 3
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 31,
+              "win_rate": 0.1935483870967742,
+              "net_ntd": 14169.0,
+              "net_points": 1416.9000000000028,
+              "avg_net_r": -0.261266864349189,
+              "profit_factor": 1.2307429241442205,
+              "max_closed_drawdown_ntd": 28206.0,
+              "exits": {
+                "time": 6,
+                "stop": 22,
+                "stop_gap": 3
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 8
+            },
+            "paired_delta_vs_1": -20608.0,
+            "paired_changed_vs_1": "16"
+          },
+          "3": {
+            "portfolio": {
+              "trades": 28,
+              "win_rate": 0.17857142857142858,
+              "net_ntd": 10679.0,
+              "net_points": 1067.900000000002,
+              "avg_net_r": -0.2669874764296071,
+              "profit_factor": 1.1861620528554495,
+              "max_closed_drawdown_ntd": 26540.0,
+              "exits": {
+                "time": 5,
+                "stop": 20,
+                "stop_gap": 3
+              }
+            },
+            "paired": {
+              "trades": 39,
+              "win_rate": 0.15384615384615385,
+              "net_ntd": -2108.0,
+              "net_points": -210.8,
+              "avg_net_r": -0.16545431920248416,
+              "profit_factor": 0.9741672998210829,
+              "max_closed_drawdown_ntd": 44074.0,
+              "exits": {
+                "time": 6,
+                "stop": 30,
+                "stop_gap": 3
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 28,
+              "win_rate": 0.17857142857142858,
+              "net_ntd": 10679.0,
+              "net_points": 1067.900000000002,
+              "avg_net_r": -0.2669874764296071,
+              "profit_factor": 1.1861620528554495,
+              "max_closed_drawdown_ntd": 26540.0,
+              "exits": {
+                "time": 5,
+                "stop": 20,
+                "stop_gap": 3
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 11
+            },
+            "paired_delta_vs_1": -40388.0,
+            "paired_changed_vs_1": "16"
+          }
+        }
+      }
+    },
+    "TMFR1_MONTH": {
+      "entry_counts": {
+        "missing_contract": 8,
+        "ready": 31,
+        "same_entry_minute": 23
+      },
+      "results": {
+        "2R": {
+          "45m": {
+            "portfolio": {
+              "trades": 27,
+              "win_rate": 0.2962962962962963,
+              "net_ntd": -19155.0,
+              "net_points": -1915.499999999999,
+              "avg_net_r": -0.28435095379447983,
+              "profit_factor": 0.4076994434137291,
+              "max_closed_drawdown_ntd": 19155.0,
+              "exits": {
+                "time": 16,
+                "stop": 9,
+                "target": 2
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.3870967741935484,
+              "net_ntd": -10158.0,
+              "net_points": -1015.8000000000002,
+              "avg_net_r": -0.055429140415488014,
+              "profit_factor": 0.685899814471243,
+              "max_closed_drawdown_ntd": 14924.0,
+              "exits": {
+                "time": 17,
+                "stop": 9,
+                "target": 5
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 27,
+              "win_rate": 0.2962962962962963,
+              "net_ntd": -19155.0,
+              "net_points": -1915.499999999999,
+              "avg_net_r": -0.28435095379447983,
+              "profit_factor": 0.4076994434137291,
+              "max_closed_drawdown_ntd": 19155.0,
+              "exits": {
+                "time": 16,
+                "stop": 9,
+                "target": 2
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 4
+            },
+            "paired_delta_vs_1": -20110.0,
+            "paired_changed_vs_1": "14"
+          },
+          "1": {
+            "portfolio": {
+              "trades": 27,
+              "win_rate": 0.4444444444444444,
+              "net_ntd": -525.0,
+              "net_points": -52.5000000000002,
+              "avg_net_r": 0.12040018267794908,
+              "profit_factor": 0.9863763753373469,
+              "max_closed_drawdown_ntd": 12466.0,
+              "exits": {
+                "stop": 13,
+                "target": 8,
+                "time": 6
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.5161290322580645,
+              "net_ntd": 9952.0,
+              "net_points": 995.2000000000002,
+              "avg_net_r": 0.31006939499738473,
+              "profit_factor": 1.2582520240813784,
+              "max_closed_drawdown_ntd": 12466.0,
+              "exits": {
+                "stop": 13,
+                "target": 11,
+                "time": 7
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 27,
+              "win_rate": 0.4444444444444444,
+              "net_ntd": -525.0,
+              "net_points": -52.5000000000002,
+              "avg_net_r": 0.12040018267794908,
+              "profit_factor": 0.9863763753373469,
+              "max_closed_drawdown_ntd": 12466.0,
+              "exits": {
+                "stop": 13,
+                "target": 8,
+                "time": 6
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 4
+            },
+            "paired_delta_vs_1": 0.0,
+            "paired_changed_vs_1": "0"
+          },
+          "2": {
+            "portfolio": {
+              "trades": 27,
+              "win_rate": 0.37037037037037035,
+              "net_ntd": -5515.0,
+              "net_points": -551.5,
+              "avg_net_r": 0.023482002989172343,
+              "profit_factor": 0.8782238120473415,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "stop": 17,
+                "target": 9,
+                "time": 1
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.45161290322580644,
+              "net_ntd": 10342.0,
+              "net_points": 1034.2000000000012,
+              "avg_net_r": 0.27281667467938986,
+              "profit_factor": 1.2283607136548313,
+              "max_closed_drawdown_ntd": 14700.0,
+              "exits": {
+                "stop": 17,
+                "target": 13,
+                "time": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 27,
+              "win_rate": 0.37037037037037035,
+              "net_ntd": -5515.0,
+              "net_points": -551.5,
+              "avg_net_r": 0.023482002989172343,
+              "profit_factor": 0.8782238120473415,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "stop": 17,
+                "target": 9,
+                "time": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 4
+            },
+            "paired_delta_vs_1": 390.0,
+            "paired_changed_vs_1": "7"
+          },
+          "3": {
+            "portfolio": {
+              "trades": 27,
+              "win_rate": 0.37037037037037035,
+              "net_ntd": -6385.0,
+              "net_points": -638.5,
+              "avg_net_r": 0.01956202461663922,
+              "profit_factor": 0.8590134251898958,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "stop": 17,
+                "target": 9,
+                "time": 1
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.45161290322580644,
+              "net_ntd": 9472.0,
+              "net_points": 947.2000000000011,
+              "avg_net_r": 0.2694024999678287,
+              "profit_factor": 1.2091503267973855,
+              "max_closed_drawdown_ntd": 14700.0,
+              "exits": {
+                "stop": 17,
+                "target": 13,
+                "time": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 27,
+              "win_rate": 0.37037037037037035,
+              "net_ntd": -6385.0,
+              "net_points": -638.5,
+              "avg_net_r": 0.01956202461663922,
+              "profit_factor": 0.8590134251898958,
+              "max_closed_drawdown_ntd": 17244.0,
+              "exits": {
+                "stop": 17,
+                "target": 9,
+                "time": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 4
+            },
+            "paired_delta_vs_1": -480.0,
+            "paired_changed_vs_1": "7"
+          }
+        },
+        "stop_only": {
+          "45m": {
+            "portfolio": {
+              "trades": 26,
+              "win_rate": 0.2692307692307692,
+              "net_ntd": -15891.0,
+              "net_points": -1589.0999999999995,
+              "avg_net_r": -0.15121245577665343,
+              "profit_factor": 0.5086270871985158,
+              "max_closed_drawdown_ntd": 15891.0,
+              "exits": {
+                "time": 17,
+                "stop": 9
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.3870967741935484,
+              "net_ntd": -4648.0,
+              "net_points": -464.80000000000007,
+              "avg_net_r": 0.11228143205981853,
+              "profit_factor": 0.8562770562770563,
+              "max_closed_drawdown_ntd": 14924.0,
+              "exits": {
+                "time": 22,
+                "stop": 9
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 26,
+              "win_rate": 0.2692307692307692,
+              "net_ntd": -15891.0,
+              "net_points": -1589.0999999999995,
+              "avg_net_r": -0.15121245577665343,
+              "profit_factor": 0.5086270871985158,
+              "max_closed_drawdown_ntd": 15891.0,
+              "exits": {
+                "time": 17,
+                "stop": 9
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 5
+            },
+            "paired_delta_vs_1": -24086.0,
+            "paired_changed_vs_1": "19"
+          },
+          "1": {
+            "portfolio": {
+              "trades": 24,
+              "win_rate": 0.3333333333333333,
+              "net_ntd": 25956.0,
+              "net_points": 2595.6000000000017,
+              "avg_net_r": 0.46571059484571614,
+              "profit_factor": 1.7171354368127314,
+              "max_closed_drawdown_ntd": 16824.0,
+              "exits": {
+                "stop": 14,
+                "time": 10
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.3225806451612903,
+              "net_ntd": 19438.0,
+              "net_points": 1943.800000000001,
+              "avg_net_r": 0.3411193904446349,
+              "profit_factor": 1.3890868329396693,
+              "max_closed_drawdown_ntd": 22542.0,
+              "exits": {
+                "stop": 19,
+                "time": 12
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 24,
+              "win_rate": 0.3333333333333333,
+              "net_ntd": 25956.0,
+              "net_points": 2595.6000000000017,
+              "avg_net_r": 0.46571059484571614,
+              "profit_factor": 1.7171354368127314,
+              "max_closed_drawdown_ntd": 16824.0,
+              "exits": {
+                "stop": 14,
+                "time": 10
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 7
+            },
+            "paired_delta_vs_1": 0.0,
+            "paired_changed_vs_1": "0"
+          },
+          "2": {
+            "portfolio": {
+              "trades": 24,
+              "win_rate": 0.125,
+              "net_ntd": -74.0,
+              "net_points": -7.399999999998897,
+              "avg_net_r": -0.41960582997808604,
+              "profit_factor": 0.9985843822933007,
+              "max_closed_drawdown_ntd": 28206.0,
+              "exits": {
+                "stop": 20,
+                "time": 3,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.12903225806451613,
+              "net_ntd": -11192.0,
+              "net_points": -1119.199999999999,
+              "avg_net_r": -0.49133849433271476,
+              "profit_factor": 0.8340056953013764,
+              "max_closed_drawdown_ntd": 42002.0,
+              "exits": {
+                "stop": 26,
+                "time": 4,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 24,
+              "win_rate": 0.125,
+              "net_ntd": -74.0,
+              "net_points": -7.399999999998897,
+              "avg_net_r": -0.41960582997808604,
+              "profit_factor": 0.9985843822933007,
+              "max_closed_drawdown_ntd": 28206.0,
+              "exits": {
+                "stop": 20,
+                "time": 3,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 7
+            },
+            "paired_delta_vs_1": -30630.0,
+            "paired_changed_vs_1": "12"
+          },
+          "3": {
+            "portfolio": {
+              "trades": 22,
+              "win_rate": 0.13636363636363635,
+              "net_ntd": -4962.0,
+              "net_points": -496.1999999999996,
+              "avg_net_r": -0.470898569096954,
+              "profit_factor": 0.8996602766318854,
+              "max_closed_drawdown_ntd": 26540.0,
+              "exits": {
+                "stop": 18,
+                "time": 3,
+                "stop_gap": 1
+              }
+            },
+            "paired": {
+              "trades": 31,
+              "win_rate": 0.0967741935483871,
+              "net_ntd": -26692.0,
+              "net_points": -2669.199999999999,
+              "avg_net_r": -0.6372818988247991,
+              "profit_factor": 0.6250175606192577,
+              "max_closed_drawdown_ntd": 43394.0,
+              "exits": {
+                "stop": 27,
+                "time": 3,
+                "stop_gap": 1
+              }
+            },
+            "excluding_example_sessions": {
+              "trades": 22,
+              "win_rate": 0.13636363636363635,
+              "net_ntd": -4962.0,
+              "net_points": -496.1999999999996,
+              "avg_net_r": -0.470898569096954,
+              "profit_factor": 0.8996602766318854,
+              "max_closed_drawdown_ntd": 26540.0,
+              "exits": {
+                "stop": 18,
+                "time": 3,
+                "stop_gap": 1
+              }
+            },
+            "portfolio_skipped": {
+              "position_open": 9
+            },
+            "paired_delta_vs_1": -46130.0,
+            "paired_changed_vs_1": "12"
+          }
+        }
+      }
+    }
+  },
+  "elapsed_seconds": 38.98756090004463,
+  "no_ma20": {
+    "entry_filter": {
+      "no_three_bar_flip": 1868,
+      "accepted": 304,
+      "open_inside": 47,
+      "missing_entry": 8
+    },
+    "results": {
+      "TMFR1": {
+        "entry_counts": {
+          "ready": 246,
+          "same_entry_minute": 56,
+          "too_late": 2
+        },
+        "results": {
+          "2R": {
+            "45m": {
+              "portfolio": {
+                "trades": 164,
+                "win_rate": 0.39634146341463417,
+                "net_ntd": -33675.0,
+                "net_points": -3367.4999999999977,
+                "avg_net_r": -0.13265298844332327,
+                "profit_factor": 0.7581322856588786,
+                "max_closed_drawdown_ntd": 50135.0,
+                "exits": {
+                  "time": 92,
+                  "stop": 57,
+                  "target": 15
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.4105691056910569,
+                "net_ntd": -24893.0,
+                "net_points": -2489.3000000000097,
+                "avg_net_r": -0.07745919286629865,
+                "profit_factor": 0.8830353576882415,
+                "max_closed_drawdown_ntd": 80735.0,
+                "exits": {
+                  "time": 131,
+                  "stop": 86,
+                  "target": 28,
+                  "stop_gap": 1
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 161,
+                "win_rate": 0.391304347826087,
+                "net_ntd": -40569.0,
+                "net_points": -4056.9,
+                "avg_net_r": -0.1451057907395969,
+                "profit_factor": 0.7048518402653998,
+                "max_closed_drawdown_ntd": 52819.0,
+                "exits": {
+                  "time": 91,
+                  "stop": 56,
+                  "target": 14
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 82
+              },
+              "paired_delta_vs_1": -28732.0,
+              "paired_changed_vs_1": "118"
+            },
+            "1": {
+              "portfolio": {
+                "trades": 147,
+                "win_rate": 0.3401360544217687,
+                "net_ntd": -24136.0,
+                "net_points": -2413.5999999999954,
+                "avg_net_r": -0.11562822834886764,
+                "profit_factor": 0.8685582028590878,
+                "max_closed_drawdown_ntd": 55434.0,
+                "exits": {
+                  "time": 27,
+                  "stop": 86,
+                  "target": 34
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.3780487804878049,
+                "net_ntd": 3839.0,
+                "net_points": 383.89999999999,
+                "avg_net_r": -0.019056165798024542,
+                "profit_factor": 1.0128942763385496,
+                "max_closed_drawdown_ntd": 87883.0,
+                "exits": {
+                  "time": 44,
+                  "stop": 136,
+                  "target": 65,
+                  "stop_gap": 1
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 144,
+                "win_rate": 0.3333333333333333,
+                "net_ntd": -31690.0,
+                "net_points": -3168.999999999997,
+                "avg_net_r": -0.1303509626599932,
+                "profit_factor": 0.8257345379958098,
+                "max_closed_drawdown_ntd": 58778.0,
+                "exits": {
+                  "time": 26,
+                  "stop": 85,
+                  "target": 33
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 99
+              },
+              "paired_delta_vs_1": 0.0,
+              "paired_changed_vs_1": "0"
+            },
+            "2": {
+              "portfolio": {
+                "trades": 137,
+                "win_rate": 0.3357664233576642,
+                "net_ntd": -748.0,
+                "net_points": -74.79999999999981,
+                "avg_net_r": -0.10863459490997589,
+                "profit_factor": 0.9962224702418528,
+                "max_closed_drawdown_ntd": 42294.0,
+                "exits": {
+                  "target": 41,
+                  "stop": 89,
+                  "target_gap": 2,
+                  "time": 3,
+                  "stop_gap": 2
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.36585365853658536,
+                "net_ntd": 34809.0,
+                "net_points": 3480.90000000001,
+                "avg_net_r": 0.010549358527678762,
+                "profit_factor": 1.1040848730223753,
+                "max_closed_drawdown_ntd": 73765.0,
+                "exits": {
+                  "target": 82,
+                  "stop": 149,
+                  "target_gap": 4,
+                  "time": 7,
+                  "stop_gap": 4
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 134,
+                "win_rate": 0.3283582089552239,
+                "net_ntd": -12822.0,
+                "net_points": -1282.1999999999985,
+                "avg_net_r": -0.13279602687495023,
+                "profit_factor": 0.9346606399404801,
+                "max_closed_drawdown_ntd": 43968.0,
+                "exits": {
+                  "target": 39,
+                  "stop": 88,
+                  "target_gap": 2,
+                  "time": 3,
+                  "stop_gap": 2
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 109
+              },
+              "paired_delta_vs_1": 30970.0,
+              "paired_changed_vs_1": "39"
+            },
+            "3": {
+              "portfolio": {
+                "trades": 135,
+                "win_rate": 0.32592592592592595,
+                "net_ntd": -8894.0,
+                "net_points": -889.399999999999,
+                "avg_net_r": -0.14257282957582224,
+                "profit_factor": 0.9550837571270573,
+                "max_closed_drawdown_ntd": 42294.0,
+                "exits": {
+                  "target": 39,
+                  "stop": 89,
+                  "target_gap": 2,
+                  "time": 3,
+                  "stop_gap": 2
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.36585365853658536,
+                "net_ntd": 32449.0,
+                "net_points": 3244.9000000000115,
+                "avg_net_r": 0.0085293766921342,
+                "profit_factor": 1.097028068738058,
+                "max_closed_drawdown_ntd": 74635.0,
+                "exits": {
+                  "target": 82,
+                  "stop": 149,
+                  "target_gap": 4,
+                  "time": 7,
+                  "stop_gap": 4
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 132,
+                "win_rate": 0.3181818181818182,
+                "net_ntd": -20968.0,
+                "net_points": -2096.7999999999965,
+                "avg_net_r": -0.1678716673584291,
+                "profit_factor": 0.8931496099104654,
+                "max_closed_drawdown_ntd": 46360.0,
+                "exits": {
+                  "target": 37,
+                  "stop": 88,
+                  "target_gap": 2,
+                  "time": 3,
+                  "stop_gap": 2
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 111
+              },
+              "paired_delta_vs_1": 28610.0,
+              "paired_changed_vs_1": "39"
+            }
+          },
+          "stop_only": {
+            "45m": {
+              "portfolio": {
+                "trades": 162,
+                "win_rate": 0.3888888888888889,
+                "net_ntd": -33797.0,
+                "net_points": -3379.6999999999975,
+                "avg_net_r": -0.1364743974716604,
+                "profit_factor": 0.7583529361294428,
+                "max_closed_drawdown_ntd": 52765.0,
+                "exits": {
+                  "time": 105,
+                  "stop": 57
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.4065040650406504,
+                "net_ntd": -10623.0,
+                "net_points": -1062.3000000000052,
+                "avg_net_r": -0.04307325886759427,
+                "profit_factor": 0.9502601008563897,
+                "max_closed_drawdown_ntd": 82351.0,
+                "exits": {
+                  "time": 159,
+                  "stop": 86,
+                  "stop_gap": 1
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 159,
+                "win_rate": 0.3836477987421384,
+                "net_ntd": -40531.0,
+                "net_points": -4053.1,
+                "avg_net_r": -0.14882383216510073,
+                "profit_factor": 0.7064778940507659,
+                "max_closed_drawdown_ntd": 55449.0,
+                "exits": {
+                  "time": 103,
+                  "stop": 56
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 84
+              },
+              "paired_delta_vs_1": -113595.0,
+              "paired_changed_vs_1": "146"
+            },
+            "1": {
+              "portfolio": {
+                "trades": 118,
+                "win_rate": 0.2711864406779661,
+                "net_ntd": 21808.0,
+                "net_points": 2180.7999999999993,
+                "avg_net_r": -0.028477864503932384,
+                "profit_factor": 1.1354424797997678,
+                "max_closed_drawdown_ntd": 48595.0,
+                "exits": {
+                  "time": 40,
+                  "stop": 78
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.2967479674796748,
+                "net_ntd": 102972.0,
+                "net_points": 10297.200000000006,
+                "avg_net_r": 0.17589288918642262,
+                "profit_factor": 1.3128830441163513,
+                "max_closed_drawdown_ntd": 95122.0,
+                "exits": {
+                  "time": 90,
+                  "stop": 155,
+                  "stop_gap": 1
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 115,
+                "win_rate": 0.2608695652173913,
+                "net_ntd": 2074.0,
+                "net_points": 207.3999999999992,
+                "avg_net_r": -0.07959460041232626,
+                "profit_factor": 1.0130246111142511,
+                "max_closed_drawdown_ntd": 48595.0,
+                "exits": {
+                  "time": 38,
+                  "stop": 77
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 128
+              },
+              "paired_delta_vs_1": 0.0,
+              "paired_changed_vs_1": "0"
+            },
+            "2": {
+              "portfolio": {
+                "trades": 100,
+                "win_rate": 0.17,
+                "net_ntd": 13229.0,
+                "net_points": 1322.9000000000035,
+                "avg_net_r": -0.20987089216221486,
+                "profit_factor": 1.072365937847019,
+                "max_closed_drawdown_ntd": 76185.0,
+                "exits": {
+                  "stop": 80,
+                  "time": 18,
+                  "stop_gap": 2
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.17479674796747968,
+                "net_ntd": 183336.0,
+                "net_points": 18333.6,
+                "avg_net_r": 0.18323333308294087,
+                "profit_factor": 1.4264133653061177,
+                "max_closed_drawdown_ntd": 137912.0,
+                "exits": {
+                  "stop": 192,
+                  "time": 47,
+                  "stop_gap": 7
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 98,
+                "win_rate": 0.16326530612244897,
+                "net_ntd": -12290.0,
+                "net_points": -1228.999999999996,
+                "avg_net_r": -0.29541463427501075,
+                "profit_factor": 0.9321110748987742,
+                "max_closed_drawdown_ntd": 76185.0,
+                "exits": {
+                  "stop": 79,
+                  "time": 17,
+                  "stop_gap": 2
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 146
+              },
+              "paired_delta_vs_1": 80364.0,
+              "paired_changed_vs_1": "85"
+            },
+            "3": {
+              "portfolio": {
+                "trades": 92,
+                "win_rate": 0.14130434782608695,
+                "net_ntd": -26912.0,
+                "net_points": -2691.200000000006,
+                "avg_net_r": -0.4941240719562408,
+                "profit_factor": 0.8521359303315843,
+                "max_closed_drawdown_ntd": 102293.0,
+                "exits": {
+                  "stop": 76,
+                  "time": 13,
+                  "stop_gap": 3
+                }
+              },
+              "paired": {
+                "trades": 246,
+                "win_rate": 0.15853658536585366,
+                "net_ntd": 279709.0,
+                "net_points": 27970.89999999998,
+                "avg_net_r": 0.313402047349671,
+                "profit_factor": 1.6243852893576651,
+                "max_closed_drawdown_ntd": 162672.0,
+                "exits": {
+                  "stop": 195,
+                  "time": 42,
+                  "stop_gap": 9
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 90,
+                "win_rate": 0.13333333333333333,
+                "net_ntd": -59251.0,
+                "net_points": -5925.100000000006,
+                "avg_net_r": -0.6185976071690221,
+                "profit_factor": 0.6712460258892853,
+                "max_closed_drawdown_ntd": 102293.0,
+                "exits": {
+                  "stop": 75,
+                  "time": 12,
+                  "stop_gap": 3
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 154
+              },
+              "paired_delta_vs_1": 176737.0,
+              "paired_changed_vs_1": "85"
+            }
+          }
+        }
+      },
+      "TMFR1_MONTH": {
+        "entry_counts": {
+          "missing_contract": 36,
+          "ready": 214,
+          "same_entry_minute": 52,
+          "too_late": 2
+        },
+        "results": {
+          "2R": {
+            "45m": {
+              "portfolio": {
+                "trades": 135,
+                "win_rate": 0.4148148148148148,
+                "net_ntd": -18763.0,
+                "net_points": -1876.299999999996,
+                "avg_net_r": -0.08971017144487028,
+                "profit_factor": 0.841307565441705,
+                "max_closed_drawdown_ntd": 34773.0,
+                "exits": {
+                  "time": 73,
+                  "stop": 48,
+                  "target": 14
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.42990654205607476,
+                "net_ntd": -6895.0,
+                "net_points": -689.499999999999,
+                "avg_net_r": -0.03533868274203771,
+                "profit_factor": 0.9634885752866107,
+                "max_closed_drawdown_ntd": 62387.0,
+                "exits": {
+                  "time": 110,
+                  "stop": 77,
+                  "target": 27
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 132,
+                "win_rate": 0.4090909090909091,
+                "net_ntd": -25537.0,
+                "net_points": -2553.699999999996,
+                "avg_net_r": -0.1039191058087574,
+                "profit_factor": 0.7807211121510574,
+                "max_closed_drawdown_ntd": 37457.0,
+                "exits": {
+                  "time": 72,
+                  "stop": 47,
+                  "target": 13
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 79
+              },
+              "paired_delta_vs_1": -37662.0,
+              "paired_changed_vs_1": "98"
+            },
+            "1": {
+              "portfolio": {
+                "trades": 121,
+                "win_rate": 0.371900826446281,
+                "net_ntd": -2570.0,
+                "net_points": -256.9999999999983,
+                "avg_net_r": -0.009113701550645935,
+                "profit_factor": 0.9827866821162334,
+                "max_closed_drawdown_ntd": 33748.0,
+                "exits": {
+                  "stop": 66,
+                  "target": 32,
+                  "time": 23
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.40186915887850466,
+                "net_ntd": 30767.0,
+                "net_points": 3076.700000000011,
+                "avg_net_r": 0.05758858596269031,
+                "profit_factor": 1.120681877909964,
+                "max_closed_drawdown_ntd": 61232.0,
+                "exits": {
+                  "stop": 112,
+                  "target": 61,
+                  "time": 41
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 118,
+                "win_rate": 0.3644067796610169,
+                "net_ntd": -10004.0,
+                "net_points": -1000.3999999999976,
+                "avg_net_r": -0.024368250514508784,
+                "profit_factor": 0.9321886841052824,
+                "max_closed_drawdown_ntd": 37092.0,
+                "exits": {
+                  "stop": 65,
+                  "target": 31,
+                  "time": 22
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 93
+              },
+              "paired_delta_vs_1": 0.0,
+              "paired_changed_vs_1": "0"
+            },
+            "2": {
+              "portfolio": {
+                "trades": 111,
+                "win_rate": 0.3783783783783784,
+                "net_ntd": 27788.0,
+                "net_points": 2778.800000000004,
+                "avg_net_r": 0.005786547555126602,
+                "profit_factor": 1.174728833275694,
+                "max_closed_drawdown_ntd": 31612.0,
+                "exits": {
+                  "stop": 67,
+                  "target": 38,
+                  "time": 3,
+                  "stop_gap": 2,
+                  "target_gap": 1
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.3925233644859813,
+                "net_ntd": 67847.0,
+                "net_points": 6784.699999999994,
+                "avg_net_r": 0.0873991097714293,
+                "profit_factor": 1.2357050794345608,
+                "max_closed_drawdown_ntd": 58282.0,
+                "exits": {
+                  "stop": 124,
+                  "target": 77,
+                  "time": 7,
+                  "target_gap": 3,
+                  "stop_gap": 3
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 108,
+                "win_rate": 0.37037037037037035,
+                "net_ntd": 15834.0,
+                "net_points": 1583.4000000000015,
+                "avg_net_r": -0.021008592011907253,
+                "profit_factor": 1.1006874010390502,
+                "max_closed_drawdown_ntd": 31612.0,
+                "exits": {
+                  "stop": 66,
+                  "target": 36,
+                  "time": 3,
+                  "stop_gap": 2,
+                  "target_gap": 1
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 103
+              },
+              "paired_delta_vs_1": 37080.0,
+              "paired_changed_vs_1": "36"
+            },
+            "3": {
+              "portfolio": {
+                "trades": 109,
+                "win_rate": 0.3669724770642202,
+                "net_ntd": 19642.0,
+                "net_points": 1964.200000000003,
+                "avg_net_r": -0.03414757533440595,
+                "profit_factor": 1.1235074040305593,
+                "max_closed_drawdown_ntd": 31612.0,
+                "exits": {
+                  "stop": 67,
+                  "target": 36,
+                  "time": 3,
+                  "stop_gap": 2,
+                  "target_gap": 1
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.3925233644859813,
+                "net_ntd": 65487.0,
+                "net_points": 6548.699999999996,
+                "avg_net_r": 0.08507707457729867,
+                "profit_factor": 1.227506279377586,
+                "max_closed_drawdown_ntd": 58282.0,
+                "exits": {
+                  "stop": 124,
+                  "target": 77,
+                  "time": 7,
+                  "target_gap": 3,
+                  "stop_gap": 3
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 106,
+                "win_rate": 0.3584905660377358,
+                "net_ntd": 7688.0,
+                "net_points": 768.8000000000004,
+                "avg_net_r": -0.06257849459769138,
+                "profit_factor": 1.0488875040538221,
+                "max_closed_drawdown_ntd": 31612.0,
+                "exits": {
+                  "stop": 66,
+                  "target": 34,
+                  "time": 3,
+                  "stop_gap": 2,
+                  "target_gap": 1
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 105
+              },
+              "paired_delta_vs_1": 34720.0,
+              "paired_changed_vs_1": "36"
+            }
+          },
+          "stop_only": {
+            "45m": {
+              "portfolio": {
+                "trades": 133,
+                "win_rate": 0.40601503759398494,
+                "net_ntd": -19755.0,
+                "net_points": -1975.4999999999945,
+                "avg_net_r": -0.10356289574601207,
+                "profit_factor": 0.833805850235978,
+                "max_closed_drawdown_ntd": 38553.0,
+                "exits": {
+                  "time": 85,
+                  "stop": 48
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.4252336448598131,
+                "net_ntd": 5515.0,
+                "net_points": 551.4999999999984,
+                "avg_net_r": -0.004550733587975765,
+                "profit_factor": 1.0290889335464237,
+                "max_closed_drawdown_ntd": 65153.0,
+                "exits": {
+                  "time": 137,
+                  "stop": 77
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 130,
+                "win_rate": 0.4,
+                "net_ntd": -26649.0,
+                "net_points": -2664.8999999999955,
+                "avg_net_r": -0.11862090766401642,
+                "profit_factor": 0.7724077853976822,
+                "max_closed_drawdown_ntd": 41237.0,
+                "exits": {
+                  "time": 83,
+                  "stop": 47
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 81
+              },
+              "paired_delta_vs_1": -105885.0,
+              "paired_changed_vs_1": "125"
+            },
+            "1": {
+              "portfolio": {
+                "trades": 92,
+                "win_rate": 0.29347826086956524,
+                "net_ntd": 39854.0,
+                "net_points": 3985.400000000002,
+                "avg_net_r": 0.11883253635675399,
+                "profit_factor": 1.3145764103211752,
+                "max_closed_drawdown_ntd": 46745.0,
+                "exits": {
+                  "stop": 58,
+                  "time": 34
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.308411214953271,
+                "net_ntd": 111400.0,
+                "net_points": 11139.999999999998,
+                "avg_net_r": 0.21752246810163492,
+                "profit_factor": 1.3890738017819162,
+                "max_closed_drawdown_ntd": 92042.0,
+                "exits": {
+                  "stop": 131,
+                  "time": 83
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 89,
+                "win_rate": 0.2808988764044944,
+                "net_ntd": 21710.0,
+                "net_points": 2171.000000000002,
+                "avg_net_r": 0.062402663659290813,
+                "profit_factor": 1.1737981827642796,
+                "max_closed_drawdown_ntd": 46745.0,
+                "exits": {
+                  "stop": 57,
+                  "time": 32
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 122
+              },
+              "paired_delta_vs_1": 0.0,
+              "paired_changed_vs_1": "0"
+            },
+            "2": {
+              "portfolio": {
+                "trades": 74,
+                "win_rate": 0.1891891891891892,
+                "net_ntd": 30712.0,
+                "net_points": 3071.2000000000007,
+                "avg_net_r": -0.09045369733679254,
+                "profit_factor": 1.2174254706094738,
+                "max_closed_drawdown_ntd": 64669.0,
+                "exits": {
+                  "stop": 57,
+                  "time": 15,
+                  "stop_gap": 2
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.1822429906542056,
+                "net_ntd": 188812.0,
+                "net_points": 18881.19999999999,
+                "avg_net_r": 0.22928528591650044,
+                "profit_factor": 1.4982359662339924,
+                "max_closed_drawdown_ntd": 128592.0,
+                "exits": {
+                  "stop": 166,
+                  "time": 43,
+                  "stop_gap": 5
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 72,
+                "win_rate": 0.18055555555555555,
+                "net_ntd": 6783.0,
+                "net_points": 678.3000000000005,
+                "avg_net_r": -0.19866319271460922,
+                "profit_factor": 1.0486316740394475,
+                "max_closed_drawdown_ntd": 64669.0,
+                "exits": {
+                  "stop": 56,
+                  "time": 14,
+                  "stop_gap": 2
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 140
+              },
+              "paired_delta_vs_1": 77412.0,
+              "paired_changed_vs_1": "78"
+            },
+            "3": {
+              "portfolio": {
+                "trades": 69,
+                "win_rate": 0.15942028985507245,
+                "net_ntd": 5043.0,
+                "net_points": 504.300000000002,
+                "avg_net_r": -0.45976280485673954,
+                "profit_factor": 1.0364560366078464,
+                "max_closed_drawdown_ntd": 60393.0,
+                "exits": {
+                  "stop": 55,
+                  "time": 11,
+                  "stop_gap": 3
+                }
+              },
+              "paired": {
+                "trades": 214,
+                "win_rate": 0.16822429906542055,
+                "net_ntd": 301995.0,
+                "net_points": 30199.499999999993,
+                "avg_net_r": 0.4054245296269079,
+                "profit_factor": 1.7631937406968428,
+                "max_closed_drawdown_ntd": 140212.0,
+                "exits": {
+                  "stop": 168,
+                  "time": 39,
+                  "stop_gap": 7
+                }
+              },
+              "excluding_example_sessions": {
+                "trades": 67,
+                "win_rate": 0.14925373134328357,
+                "net_ntd": -25706.0,
+                "net_points": -2570.5999999999976,
+                "avg_net_r": -0.6213448672229932,
+                "profit_factor": 0.8117535059133683,
+                "max_closed_drawdown_ntd": 60393.0,
+                "exits": {
+                  "stop": 54,
+                  "time": 10,
+                  "stop_gap": 3
+                }
+              },
+              "portfolio_skipped": {
+                "position_open": 145
+              },
+              "paired_delta_vs_1": 190595.0,
+              "paired_changed_vs_1": "78"
+            }
+          }
+        }
+      }
+    }
+  },
+  "three_bar_flip": true,
+  "three_bar_flip_minutes": 15
+}

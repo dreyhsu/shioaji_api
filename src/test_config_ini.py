@@ -1,10 +1,12 @@
 """Typed INI migration, reload semantics and legacy-input compatibility."""
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
 from config_io import dumps_config, loads_config, read_config
 from dashboard_config import DashboardConfig
+from external_reconciliation import trading_day
 from runtime_config import RuntimeConfig, DEFAULT_RUNTIME
 from mock_config import load_mock_config
 import market_health as mh
@@ -36,6 +38,21 @@ def test_shipped_ini_preserves_every_value_and_calendar_evidence(name):
     old = read_config(CONFIG / (name + '.json'))
     new = read_config(CONFIG / (name + '.ini'))
     expected = normalized(old)
+    if name == 'runtime':
+        expected['contracts'] = ['TMFR1', 'TMFA7']
+    if name == 'market_calendar':
+        # The frozen JSON ends after the Dec 31 night session.
+        assert new['source'].startswith(expected['source'])
+        assert new['coverage_end'] > expected['coverage_end']
+        for key in ('sessions', 'sources'):
+            assert new[key][:len(expected[key])] == expected[key]
+        assert '2027/1/1' in ' '.join(new['notes'])
+        for key in ('source', 'sources', 'coverage_end', 'sessions', 'notes'):
+            del new[key], expected[key]
+    if name == 'market_health':
+        # Enabled on 2026-12-31 after repeated 401 disconnects; the JSON is frozen.
+        assert new.pop('trading_reconnect_enabled') is True
+        assert expected.pop('trading_reconnect_enabled') is False
     if name == 'trading':
         # New INI-only defaults were added after the format migration. Legacy
         # files remain untouched for running older processes.
@@ -43,6 +60,8 @@ def test_shipped_ini_preserves_every_value_and_calendar_evidence(name):
     if name == 'market_health':
         expected.update(position_sync_seconds=600, accounting_retry_seconds=60,
                         margin_sync_seconds=900, realized_sync_seconds=900)
+    if name == 'market_services':
+        expected.update(tick_publish_seconds=.05)
     assert new == expected
     text = (CONFIG / (name + '.ini')).read_text(encoding='utf-8')
     assert text.startswith('; ') and any('\u4e00' <= char <= '\u9fff' for char in text)
@@ -52,7 +71,8 @@ def test_all_production_config_readers_accept_new_files_without_connecting():
     runtime = RuntimeConfig.load()
     old = RuntimeConfig.load(CONFIG / 'runtime.json')
     assert DEFAULT_RUNTIME.suffix == '.ini'
-    assert runtime.mode == old.mode and runtime.contracts == old.contracts
+    assert runtime.mode == old.mode and runtime.signal_code == old.signal_code
+    assert runtime.contracts == ['TMFR1', 'TMFA7']
     assert runtime.acquisition_db == old.acquisition_db and runtime.unified_db == old.unified_db
     assert all(getattr(runtime, name).suffix == '.ini' for name in
                ('market_config', 'health_config', 'trading_config', 'dashboard_config', 'mock_config'))
@@ -63,10 +83,27 @@ def test_all_production_config_readers_accept_new_files_without_connecting():
     assert health.calendar_path == market.calendar_path == str(CONFIG / 'market_calendar.ini')
     old_cal = mh.SessionCalendar.load(CONFIG / 'market_calendar.json')
     new_cal = mh.SessionCalendar.load(health.calendar_path)
-    assert not new_cal.error and new_cal.sessions == old_cal.sessions
+    assert not new_cal.error and new_cal.sessions[:len(old_cal.sessions)] == old_cal.sessions
     assert new_cal.empty_minutes_by_code == old_cal.empty_minutes_by_code
     assert AlertConfig(CONFIG / 'alerts.ini').last_error is None
     assert mh.SessionCalendar.load(CONFIG / 'market_calendar.example.ini').error
+
+
+def test_2027_january_february_calendar_and_night_business_dates():
+    cal = mh.SessionCalendar.load(CONFIG / 'market_calendar.ini')
+    assert not cal.error and cal.covered('2027-02-28 23:59')
+    expected = []
+    day = date(2027, 1, 1)
+    while day < date(2027, 3, 1):
+        closed = day == date(2027, 1, 1) or date(2027, 2, 2) <= day <= date(2027, 2, 10)
+        if day.weekday() < 5 and not closed:
+            expected.extend([(f'{day} 08:45:00', f'{day} 13:45:00'),
+                             (f'{day} 15:00:00', f'{day + timedelta(days=1)} 05:00:00')])
+        day += timedelta(days=1)
+    assert [(str(a), str(b)) for a, b in cal.sessions if date(2027, 1, 1) <= a.date() < day] == expected
+    assert trading_day('2027-01-01 04:59', cal) == '2027-01-04'
+    assert trading_day('2027-02-02 04:59', cal) == '2027-02-11'
+    assert trading_day('2027-02-26 15:00', cal) == '2027-03-02'
 
 
 @pytest.mark.parametrize('value', [True, False, 2, 2.5, None, '', '2', 'true', 'null',

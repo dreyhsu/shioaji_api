@@ -1,0 +1,201 @@
+{
+  "timezone": "Asia/Taipei",
+  "input_csv_sha256": "bcf08e7aba369a5cf7d0ae93f03613fbf270926894f81b3947d998b975ed8698",
+  "calendar_sha256": "ca13c73e56ec702eb68f8ea7ddc7cc355b9925a5b14f6df5157bd3cf5392a774",
+  "parameters": {
+    "signal_code": "TMFR1",
+    "execution_codes": [
+      "TMFL6",
+      "TMFA7"
+    ],
+    "rollover": "2026-12-16 08:45:00",
+    "bar_minutes": 5,
+    "same_direction_bars": 3,
+    "order_quantity": 1,
+    "stop_buffer_points": 1,
+    "target_r": 2,
+    "max_hold_minutes": 45,
+    "flat_before_close_minutes": 5,
+    "point_value_ntd": 10,
+    "slippage_per_side_points": 2,
+    "commission_per_side_ntd": 20,
+    "tax_rate": 2e-05,
+    "tax_rounding": "half_up_per_side"
+  },
+  "ranges": {
+    "range_1": {
+      "start": "2026-12-03 08:45",
+      "end": "2026-12-16 09:00",
+      "sessions": 19,
+      "runs": {
+        "long_only": {
+          "trades": 113,
+          "wins": 36,
+          "losses": 77,
+          "win_rate": 0.3185840707964602,
+          "net_points": -2862.7,
+          "net_ntd": -28627.0,
+          "profit_factor": 0.5630466305426238,
+          "max_closed_drawdown_ntd": 32309.0,
+          "exits": {
+            "time_limit": 15,
+            "session_cutoff": 4,
+            "stop": 69,
+            "target": 23,
+            "target_gap": 1,
+            "stop_gap": 1
+          },
+          "signals": 119,
+          "decisions": {
+            "filled": 113,
+            "after_entry_cutoff": 2,
+            "position_open_or_exited_this_minute": 4
+          }
+        },
+        "short_only": {
+          "trades": 113,
+          "wins": 45,
+          "losses": 68,
+          "win_rate": 0.39823008849557523,
+          "net_points": -80.8,
+          "net_ntd": -808.0,
+          "profit_factor": 0.984753566306891,
+          "max_closed_drawdown_ntd": 14254.0,
+          "exits": {
+            "stop": 63,
+            "time_limit": 18,
+            "session_cutoff": 6,
+            "target": 26
+          },
+          "signals": 115,
+          "decisions": {
+            "filled": 113,
+            "position_open_or_exited_this_minute": 2
+          }
+        },
+        "combined": {
+          "trades": 191,
+          "wins": 68,
+          "losses": 123,
+          "win_rate": 0.35602094240837695,
+          "net_points": -2434.9,
+          "net_ntd": -24349.0,
+          "profit_factor": 0.7646780257270153,
+          "max_closed_drawdown_ntd": 25449.0,
+          "exits": {
+            "stop": 111,
+            "time_limit": 28,
+            "session_cutoff": 8,
+            "target": 43,
+            "stop_gap": 1
+          },
+          "signals": 234,
+          "decisions": {
+            "filled": 191,
+            "position_open_or_exited_this_minute": 41,
+            "after_entry_cutoff": 2
+          }
+        }
+      },
+      "coverage": {
+        "execution": {
+          "expected": 10275,
+          "observed": 10275,
+          "confirmed_empty": 0,
+          "unknown": 0
+        },
+        "signal": {
+          "expected": 10275,
+          "observed": 10275,
+          "confirmed_empty": 0,
+          "unknown": 0
+        }
+      }
+    },
+    "range_2": {
+      "start": "2026-12-16 08:45",
+      "end": "2026-12-19 05:00",
+      "sessions": 6,
+      "runs": {
+        "long_only": {
+          "trades": 30,
+          "wins": 16,
+          "losses": 14,
+          "win_rate": 0.5333333333333333,
+          "net_points": 615.0,
+          "net_ntd": 6150.0,
+          "profit_factor": 1.4372245130100954,
+          "max_closed_drawdown_ntd": 6228.0,
+          "exits": {
+            "stop": 13,
+            "target": 11,
+            "time_limit": 6
+          },
+          "signals": 33,
+          "decisions": {
+            "filled": 30,
+            "position_open_or_exited_this_minute": 2,
+            "after_entry_cutoff": 1
+          }
+        },
+        "short_only": {
+          "trades": 50,
+          "wins": 16,
+          "losses": 34,
+          "win_rate": 0.32,
+          "net_points": -774.4,
+          "net_ntd": -7744.0,
+          "profit_factor": 0.6916706481923873,
+          "max_closed_drawdown_ntd": 16968.0,
+          "exits": {
+            "target": 10,
+            "stop": 30,
+            "time_limit": 7,
+            "session_cutoff": 3
+          },
+          "signals": 53,
+          "decisions": {
+            "filled": 50,
+            "position_open_or_exited_this_minute": 3
+          }
+        },
+        "combined": {
+          "trades": 67,
+          "wins": 26,
+          "losses": 41,
+          "win_rate": 0.3880597014925373,
+          "net_points": -655.6,
+          "net_ntd": -6556.0,
+          "profit_factor": 0.8158116536494915,
+          "max_closed_drawdown_ntd": 19652.0,
+          "exits": {
+            "target": 15,
+            "stop": 36,
+            "time_limit": 13,
+            "session_cutoff": 3
+          },
+          "signals": 86,
+          "decisions": {
+            "filled": 67,
+            "position_open_or_exited_this_minute": 18,
+            "after_entry_cutoff": 1
+          }
+        }
+      },
+      "coverage": {
+        "execution": {
+          "expected": 3420,
+          "observed": 3420,
+          "confirmed_empty": 0,
+          "unknown": 0
+        },
+        "signal": {
+          "expected": 3420,
+          "observed": 3420,
+          "confirmed_empty": 0,
+          "unknown": 0
+        }
+      }
+    }
+  }
+}

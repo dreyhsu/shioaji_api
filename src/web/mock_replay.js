@@ -52,6 +52,7 @@
       render(await response.json());
       lastCursor = snapshot.cursor;
       await refreshViews();
+      await window.DashboardChartTabs?.refreshTrend();
       message('');
     } catch (error) {
       message(error.message, true);

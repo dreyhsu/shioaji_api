@@ -12,6 +12,7 @@
   const cancellingOrders = new Set();
   const cancelErrors = new Map();
   const positionBusy = new Set();
+  const positionErrors = new Map();
   let curvesListKey = null;
   let curveOptionsKey = null;
   let riskNotice = '';
@@ -207,6 +208,7 @@
     const fixedTarget = $('trade-curve').querySelector('option[value=""]');
     if (fixedTarget) fixedTarget.textContent = `固定 ${state.targetAtrMultiplier} ATR`;
     state.connected = Boolean(info.connected);
+    state.reconciliationError = info.reconciliation_error || info.position_error || '';
     if (Array.isArray(info.entry_contracts)) setContracts(info.entry_contracts);
     const selected = selectedContract();
     const selectedQuote = selected && info.market_quotes ? info.market_quotes[selected.code] : null;
@@ -229,11 +231,13 @@
     const quoteReady = info.market_quotes ? Boolean(selectedQuote?.fresh) : Boolean(info.quote_connected);
     const displayPrice = info.market_quotes ? selectedQuote?.price : info.last_quote;
     const displayTime = info.market_quotes ? selectedQuote?.at : info.last_quote_at;
-    connection.textContent = info.connected
-      ? (quoteReady ? `行情連線 · ${number(displayPrice)} · ${displayTime || ''}`
-        : displayTime ? `帳戶已連線，行情快照過舊 · 最後資料 ${displayTime}` : '帳戶已連線，等待 monitor 行情資料')
-      : (info.error || '尚未連線');
-    connection.className = 'trade-connection ' + (info.connected && quoteReady ? 'ok' : 'bad');
+    const accountState = info.connected ? '' : (info.error || (info.session_present && info.broker_ready === false
+      ? '帳戶連線已建立，等待券商委託／部位核對' : '尚未連線'));
+    const quoteState = quoteReady ? `行情連線 · ${number(displayPrice)} · ${displayTime || ''}`
+      : displayTime ? `行情快照過舊 · ${number(displayPrice)} · 最後資料 ${displayTime}`
+        : '等待 monitor 行情資料';
+    connection.textContent = accountState ? `${quoteState} · ${accountState}` : quoteState;
+    connection.className = 'trade-connection ' + (quoteReady && info.connected ? 'ok' : 'bad');
     const protection = info.protection;
     $('auto-exit-state').textContent = !info.auto_exit_enabled
       ? '自動出場：停用（僅監控提醒）'
@@ -241,10 +245,18 @@
         ? `固定出場：${protection.fixed_exit ? '監控中' : '受影響'} · 保本：${protection.breakeven ? '監控中' : '受影響'} · 曲線出場：${protection.curve_exit ? '監控中' : '暫停'} · 券商端保護：待核對`
         : (quoteReady ? '自動市價出場：啟用' : '自動出場已啟用；等待行情 tick');
     const gateError = $('trade-gate-error');
-    gateError.textContent = info.reconciliation_error || (selected && info.manual_order_errors?.[selected.code]) || '';
+    const warnings = [];
+    if (info.recovery?.pending) {
+      const recovery = info.reconnect_enabled ? '等待交易連線恢復' : '自動重連已停用';
+      warnings.push(`本機停損與自動出場暫停，${recovery}。請在券商端核對部位與委託。`);
+    }
+    if (info.health_write_error) warnings.push('交易健康檔寫入失敗，請留意快照時間。');
+    if (info.audit_error) warnings.push('交易稽核日誌寫入失敗。');
+    warnings.push(info.reconciliation_error || (selected && info.manual_order_errors?.[selected.code]));
+    gateError.textContent = warnings.filter(Boolean).join(' ');
     gateError.hidden = !gateError.textContent;
     if (info.pending_external_risk) $('auto-exit-state').textContent += ` · ${info.pending_external_risk} 筆接管部位待設定出場（未啟用保護）`;
-    if (info.pending_default_atr) $('auto-exit-state').textContent += ` · ${info.pending_default_atr} 筆等待 1h ATR 計算固定停損／停利；保本及回撤仍依有效 tick 監控`;
+    if (info.pending_default_atr) $('auto-exit-state').textContent += ` · ${info.pending_default_atr} 筆等待 1h ATR 計算固定停損／停利`;
     if (info.atr_config_error) $('auto-exit-state').textContent += ' · ATR 倍數設定無效，沿用上一份有效值；尚無有效值時使用 0.5／2';
     const appOrders = info.broker_external_orders || [];
     if (appOrders.length) $('auto-exit-state').textContent += ` · App 委託已自動納管：${appOrders.map((item) => `${item.code} ${item.action === 'Buy' ? '買' : '賣'} ${Math.max(0, item.quantity - item.filled_quantity - item.cancel_quantity)} 口（${item.status}）`).join('、')}`;
@@ -431,6 +443,7 @@
     if (order.error) return order.error;
     if (order.entry_status === 'unknown' || order.entry_status === 'submitting') return '進場結果待核對，禁止自動重送';
     if (order.active && Number(order.filled_quantity) > Number(order.exit_filled_quantity) && order.protection) {
+      if (order.protection.status_unverified) return '交易快照失效 · 停損與自動出場狀態待核對';
       if (!order.protection.broker_ready) return '券商委託／部位待核對 · 自動送單暫停';
       if (!order.protection.tick_fresh) return '此合約 tick 過期 · 本機自動保護受影響';
       if (order.protection.closed_1m_ready === false && order.protection.exit_signal_mode !== 'tick') return '已收定 1 分 K 未就緒 · 自動出場／保本受限';
@@ -542,6 +555,7 @@
   function openRiskEditor(id) {
     const order = state.orders.find((item) => item.id === id);
     if (!order || !canManageCurve(order)) return;
+    window.SNRChart?.showTrading?.();
     state.selectedId = id;
     state.editingId = id;
     riskNotice = '';
@@ -855,8 +869,9 @@
       const closePending = order.close_attempt && !['settled','cancelled'].includes(order.close_attempt.state);
       if (Number(order.active) && Number(order.manageable_quantity)>0 && order.broker_octype !== 'Cover') {
         actions.push(`<button type="button" class="cancel-entry" data-close-position="${escapeHtml(order.id)}" ${positionBusy.has(order.id) || closePending || order.exit_trade_id || order.exit_status ? 'disabled' : ''}>${closePending ? '等待平倉確認…' : '平倉'}</button>`);
-        if (order.position_role !== 'core' && !order.triggered_at && !order.exit_trade_id && !order.exit_status && !closePending && ['Filled','Cancelled','Failed','Rejected'].includes(order.entry_status)) {
-          actions.push(`<button type="button" data-core-position="${escapeHtml(order.id)}" ${positionBusy.has(order.id) ? 'disabled' : ''}>設為底單</button>`);
+        if (!order.triggered_at && !order.exit_trade_id && !order.exit_status && !closePending && ['Filled','Cancelled','Failed','Rejected'].includes(order.entry_status)) {
+          const core = order.position_role === 'core';
+          actions.push(`<button type="button" data-${core ? 'swing' : 'core'}-position="${escapeHtml(order.id)}" ${positionBusy.has(order.id) || riskSaving.has(order.id) || core && !order.swing_conversion_preview ? 'disabled' : ''}>${core ? '轉為波段單' : '設為底單'}</button>`);
         }
       }
       if (canManageCurve(order)) {
@@ -871,7 +886,8 @@
         <div class="managed-order-main"><b>${order.broker_octype === 'Cover' ? '平倉委託' : order.position_role === 'core' ? '底單' : '波段單'} · ${escapeHtml(order.contract_code)} · ${side} ${quantityLabel}</b><br>
           <span class="managed-order-sub">${order.order_origin === 'external_order' ? 'App 委託已納管 · ' : order.order_origin === 'external_position' ? 'App 部位已納管 · ' : ''}${entryLabel} ${number(entry)} · ${order.broker_octype === 'Cover' ? '券商確認為平倉委託' : `停損 ${number(order.stop_price)} · ${order.take_profit_mode === 'box' ? boxSummary : order.position_role === 'core' ? coreSummary : order.curve_id ? `${order.curve_timeframe || ''} ${order.curve_kind === 'line' ? '直線' : '曲線'}；tick 碰線停利` : `固定停利 ${number(order.target_price)}`}`}</span>
           ${order.strategy_managed ? `<br><span class="managed-order-sub">策略成本 ${number(order.strategy_entry_price)} · 券商承接 ${escapeHtml((order.broker_backing_lots || []).map((lot) => `${lot.quantity}口 @ ${number(lot.broker_entry_price)}`).join('、') || '待成交核對')} · 可平 ${order.manageable_quantity} 口</span>` : ''}
-        </div><span class="order-status ${order.active ? 'active' : ''}">${escapeHtml(orderStatus(order))}</span>${actionMarkup}</div>`;
+        </div><span class="order-status ${order.active ? 'active' : ''}">${escapeHtml(orderStatus(order))}</span>${actionMarkup}
+        ${positionErrors.has(order.id) ? `<div class="position-error" role="alert">${escapeHtml(positionErrors.get(order.id).text)}</div>` : ''}</div>`;
     }).join('');
     list.querySelectorAll('[data-order-id]').forEach((item) => {
       item.addEventListener('click', () => selectOrder(item.dataset.orderId));
@@ -889,12 +905,12 @@
         if (order) cancelEntry(order);
       });
     });
-    for (const [selector, core] of [['[data-close-position]',false],['[data-core-position]',true]]) {
+    for (const [selector, action, key] of [['[data-close-position]','close','closePosition'],['[data-core-position]','core','corePosition'],['[data-swing-position]','swing','swingPosition']]) {
       list.querySelectorAll(selector).forEach((button) => button.addEventListener('click',(event) => {
         event.stopPropagation();
-        const id = core ? button.dataset.corePosition : button.dataset.closePosition;
+        const id = button.dataset[key];
         const order = state.orders.find((item) => item.id === id);
-        if (order) void positionAction(order,core);
+        if (order) void positionAction(order,action);
       }));
     }
     list.querySelectorAll('[data-edit-risk]').forEach((button) => {
@@ -906,8 +922,41 @@
     renderRiskEditor();
   }
 
-  async function positionAction(order, core) {
-    if (positionBusy.has(order.id)) return;
+  function positionFailure(order, action, reason) {
+    const label = action === 'core' ? '設為底單' : action === 'swing' ? '轉為波段單' : '逐單平倉';
+    let hint;
+    if (/結果待|回應中斷|逾時|timeout|Failed to fetch|NetworkError|AbortError/i.test(reason)) {
+      hint = '請先確認原指令結果與此單最新狀態；結果未確認前不要重複操作。';
+    } else if (/預覽|ATR|SuperTrend|風控已更新|保護價已更新|版本|部位口數或歸屬已變更/.test(reason)) {
+      hint = '請重新按轉換按鈕取得最新預覽，核對新的 ATR、停損／停利及口數後再確認。';
+    } else if (/券商.*核對|核對尚未完成/.test(reason)) {
+      const evidence = state.reconciliationError;
+      hint = `${evidence && !reason.includes(evidence) ? `目前核對原因：${evidence}。` : ''}請等待券商核對完成，再重新操作。`;
+    } else if (/tick|行情|即時來源/.test(reason)) {
+      hint = '請等待此月份合約的有效即時行情恢復，再重新操作。';
+    } else if (/平倉流程|平倉委託|進場委託.*結束/.test(reason)) {
+      hint = '請先確認進場餘量或既有平倉結果，待委託結束後再操作。';
+    } else {
+      hint = '請核對此單最新狀態與上方交易提示後再操作。';
+    }
+    const text = `${order.contract_code} ${order.action === 'Buy' ? '多單' : '空單'} · ${label}未完成：${reason}。${hint}`;
+    positionErrors.set(order.id, {action, text});
+    message(text, true);
+  }
+
+  async function positionAction(order, action) {
+    if (positionBusy.has(order.id) || riskSaving.has(order.id)) return;
+    const core = action === 'core';
+    const swing = action === 'swing';
+    const wavePreview = order.swing_conversion_preview;
+    if (swing && !wavePreview) {
+      positionFailure(order, action, '缺少最新波段風控預覽');
+      await refreshTrading().catch(() => {});
+      renderOrders();
+      return;
+    }
+    const converting = core || swing;
+    const label = core ? '設為底單' : swing ? '轉為波段單' : '逐單平倉';
     const st = state.coreSupertrends?.[order.contract_code];
     const policy = state.corePolicy || {};
     const atr = coreEntryAtr();
@@ -922,29 +971,38 @@
       ? order.take_profit_mode === 'box'
         ? `轉換底單並鎖定 1h ATR（預估 ${number(atr,2)}）。\n停損 ${number(previewStop)}，保留較嚴格既有保護。\n保留此單已儲存箱體與 ${number(order.box_exit?.retest_percent)}% 回測停利；不啟用固定 target、固定保本或百分比回撤保本。\n同向 1h SuperTrend ±1 ATR 仍可收緊 Stop。`
         : `轉換時鎖定 1h ATR（預估 ${number(atr,2)}）。\n新停損：${number(previewStop)}（2 ATR，保留較嚴格原停損）；固定停利：${number(preview.target)}（10 ATR）。\n同向 1h SuperTrend ±1 ATR 只收緊停損；方向不同仍可轉換。\n取消畫線停利與固定保本；保留已生效保護。\n最高浮盈達 ${number(policy.profit_lock_trigger_points ?? 1000)} 點後，依 config 比例回撤保護；從切換後有效 tick 起追蹤。`
-      : `以市價 MKT / IOC 平掉本單全部剩餘 ${order.manageable_quantity} 口。\n有未成交進場餘量時，先撤餘量再核對平倉。\n一次只送一筆 IOC，未全成交時請核對餘量再操作。`;
+      : swing
+        ? `將本單剩餘 ${order.manageable_quantity} 口轉為波段單。\n最新 1h ATR：${number(wavePreview.atr,2)}；${order.take_profit_mode === 'box' ? '停損 0.5 ATR，箱體停利沿用已儲存設定。' : '停損 0.5 ATR、停利 2 ATR。'}\n停損：${number(order.stop_price)} → ${number(wavePreview.stop_price)}（保留較嚴格既有保護）。\n停利：${number(order.target_price)} → ${number(wavePreview.target_price)}。\n${wavePreview.pending_atr ? 'ATR 待初始化：先保留原價格，資料可用後補入波段預設；逐單儲存出場設定可取消自動補入。\n' : ''}保留成本、最高浮盈 ${number(order.profit_lock_peak_points)} 點及已生效保護。\n停用底單 SuperTrend 自動收緊。\n${order.take_profit_mode === 'box'
+          ? `保留已儲存箱體、${number(order.box_exit?.retest_percent)}% 回測比例及突破狀態；維持停用固定 target、固定保本與百分比回撤。`
+          : '啟用波段固定保本與分段回撤；從轉換後有效 tick 起依保留的最高浮盈更新，只收緊已生效保護。\n若行情已碰到新停利或保護價，轉換生效後可能立即觸發出場。'}\n未儲存出場草稿不套用，轉換後可重新編輯出場。`
+        : `以市價 MKT / IOC 平掉本單全部剩餘 ${order.manageable_quantity} 口。\n有未成交進場餘量時，先撤餘量再核對平倉。\n一次只送一筆 IOC，未全成交時請核對餘量再操作。`;
     positionBusy.add(order.id);
     renderOrders();
     try {
-      if (!await confirmOperation(`環境：${state.mock ? '離線 Mock' : state.simulation ? '模擬' : '正式'}\n${core ? '設為底單' : '逐單平倉'}：${order.position_role === 'core' ? '底單' : '波段單'}\n商品：${order.contract_code}\n方向：${order.action === 'Buy' ? '多單' : '空單'}\n${description}\n\n確認${core ? '套用' : '平倉'}？`)) return;
-      const response = await tradeFetch(`/api/trading/positions/${encodeURIComponent(order.id)}/${core ? 'core' : 'close'}`,{
-        method:core ? 'PUT' : 'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({position_revision:order.position_revision,confirmed:true,...(core ? {expected_stop_price:previewStop,expected_atr:atr,...(atr>0 && !st?.error ? {supertrend_source_time:st?.source_time} : {})} : {})}),
+      if (!await confirmOperation(`環境：${state.mock ? '離線 Mock' : state.simulation ? '模擬' : '正式'}\n${label}：${order.position_role === 'core' ? '底單' : '波段單'}\n商品：${order.contract_code}\n方向：${order.action === 'Buy' ? '多單' : '空單'}\n${description}\n\n確認${converting ? '套用' : '平倉'}？`)) return;
+      const response = await tradeFetch(`/api/trading/positions/${encodeURIComponent(order.id)}/${action}`,{
+        method:converting ? 'PUT' : 'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({position_revision:order.position_revision,confirmed:true,...(swing ? {risk_revision:order.risk_revision,expected_atr:wavePreview.atr} : {}),...(core ? {expected_stop_price:previewStop,expected_atr:atr,...(atr>0 && !st?.error ? {supertrend_source_time:st?.source_time} : {})} : {})}),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : result.detail?.message || '操作未完成');
-      if (core) {
+      positionErrors.delete(order.id);
+      if (result.id) positionErrors.delete(result.id);
+      if (converting) {
         // Conversion succeeded independently of any earlier risk edit failure.
         // Retain unsaved drafts, but close the old editor; revision checking
-        // requires reviewing/restoring a stale wave draft before it can save.
+        // requires reviewing/restoring a stale draft before it can save.
         riskErrors.delete(order.id);
         if (result.id) riskErrors.delete(result.id);
         state.editingId = null;
       }
-      message(core ? '底單設定已保存。' : '平倉要求已接受，請查看券商成交與剩餘口數。');
-      if (core && result.id) state.selectedId=result.id;
-      await refreshTrading();
-    } catch (error) { message(error.message,true); }
+      message(converting ? (swing ? '已轉為波段單，原成本與已生效保護已保留。' : '底單設定已保存。') : '平倉要求已接受，請查看券商成交與剩餘口數。');
+      if (converting && result.id) state.selectedId=result.id;
+      await refreshTrading().catch(() => message('操作已成功，但畫面狀態更新失敗；請重新整理確認，勿重複送出。', true));
+    } catch (error) {
+      positionFailure(order, action, error.message);
+      await refreshTrading().catch(() => {});
+    }
     finally { positionBusy.delete(order.id); renderOrders(); }
   }
 
@@ -965,6 +1023,11 @@
       const current = state.orders.find((item) => item.id === order.id);
       return current && Number(current.risk_revision) > Number(order.risk_revision) ? current : order;
     });
+    for (const order of state.orders) {
+      const failure = positionErrors.get(order.id);
+      if (failure && ((failure.action === 'core' && order.position_role === 'core') ||
+          (failure.action === 'swing' && order.position_role === 'swing'))) positionErrors.delete(order.id);
+    }
     for (const id of riskDrafts.keys()) if (!orders.some((order) => order.id === id)) riskDrafts.delete(id);
     for (const order of state.orders) if (order.entry_status === 'Cancelled') cancelErrors.delete(order.id);
     if (cancellationConfirmed) void loadAccountMargin();
